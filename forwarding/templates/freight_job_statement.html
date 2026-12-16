@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>{{ _("Job Statement") }}{% if s.customer %} - {{ s.customer.customer_name }}{% endif %}</title>
+<style>
+	@page { size: A4 {{ "portrait" if orientation == "Portrait" else "landscape" }}; margin: 12mm; }
+	body { font-family: "Helvetica Neue", Arial, sans-serif; font-size: 11px; color: #1f2933; margin: 0; }
+	.lh-top { margin-bottom: 12px; }
+	.lh-top img { max-width: 100%; }
+	.head { display: table; width: 100%; margin-bottom: 14px; }
+	.head > div { display: table-cell; vertical-align: top; }
+	.head .right { text-align: right; }
+	h1 { font-size: 18px; margin: 0 0 6px; }
+	.muted { color: #616e7c; }
+	.addr { white-space: normal; max-width: 320px; }
+	table.rows { width: 100%; border-collapse: collapse; }
+	table.rows th, table.rows td { padding: 5px 6px; border-bottom: 1px solid #e4e7eb; text-align: left; }
+	table.rows th { background: #f5f7fa; font-weight: 600; font-size: 10px; text-transform: uppercase; color: #52606d; }
+	table.rows thead { display: table-header-group; }
+	table.rows tr { page-break-inside: avoid; }
+	td.num, th.num { text-align: right; white-space: nowrap; }
+	td.idx, th.idx { width: 1%; color: #9aa5b1; text-align: right; }
+	tr.total td { font-weight: 600; border-top: 1px solid #9aa5b1; border-bottom: none; background: #f8fafc; }
+	.empty { padding: 18px 0; text-align: center; color: #616e7c; }
+	.printed { margin-top: 14px; font-size: 9px; color: #9aa5b1; }
+	/* Read as the PDF bottom margin (frappe.utils.pdf), so the footer has room. */
+	.print-format { margin-bottom: 18mm; }
+</style>
+</head>
+<body>
+	{% if lh.header %}<div class="lh-top">{{ lh.header }}</div>{% endif %}
+
+	<div class="head">
+		<div>
+			<h1>{{ _("Job Statement") }}</h1>
+			{% if s.customer %}
+			<div><strong>{{ s.customer.customer_name }}</strong>{% if s.customer.customer_name != s.customer.name %} ({{ s.customer.name }}){% endif %}</div>
+			{% if s.customer.tax_id %}<div class="muted">{{ _("VAT No.") }} {{ s.customer.tax_id }}</div>{% endif %}
+			{% if s.customer.address %}<div class="muted addr">{{ s.customer.address }}</div>{% endif %}
+			{% else %}
+			<div><strong>{{ _("All Customers") }}</strong></div>
+			{% endif %}
+		</div>
+		<div class="right">
+			{% if s.branch %}<div><strong>{{ _("Branch") }}:</strong> {{ s.branch }}</div>{% endif %}
+			{% if s.from_date or s.to_date %}
+			<div class="muted">{{ _("Period") }}: {{ formatdate(s.from_date) if s.from_date else "…" }} &ndash; {{ formatdate(s.to_date) if s.to_date else "…" }}</div>
+			{% endif %}
+			{% if s.currency %}<div class="muted">{{ _("All amounts in {0}").format(s.currency) }}</div>{% endif %}
+		</div>
+	</div>
+
+	<table class="rows">
+		<thead>
+			<tr>
+				<th class="idx">#</th>
+				<th>{{ _("Job") }}</th>
+				{% if not s.customer %}<th>{{ _("Customer") }}</th>{% endif %}
+				<th>{{ _("Date") }}</th>
+				<th>{{ _("Mode") }}</th>
+				<th>{{ _("AWB/BL") }}</th>
+				<th class="num">{{ _("Income") }}</th>
+				<th class="num">{{ _("Cost") }}</th>
+				<th class="num">{{ _("Balance") }}</th>
+				<th>{{ _("Billing Status") }}</th>
+			</tr>
+		</thead>
+		<tbody>
+			{% for r in s.rows %}
+			<tr>
+				<td class="idx">{{ loop.index }}</td>
+				<td>{{ r.job }}</td>
+				{% if not s.customer %}<td>{{ r.customer or "" }}</td>{% endif %}
+				<td>{{ formatdate(r.date) if r.date else "" }}</td>
+				<td>{{ r.mode_of_shipment or "" }}</td>
+				<td>{{ r.awb_number or "" }}</td>
+				<td class="num">{{ money(r.income) }}</td>
+				<td class="num">{{ money(r.cost) }}</td>
+				<td class="num">{{ money(r.balance) }}</td>
+				<td>{{ _(r.billing_status) if r.billing_status else "" }}</td>
+			</tr>
+			{% else %}
+			<tr><td class="empty" colspan="{{ 9 if s.customer else 10 }}">{{ _("No jobs match these filters.") }}</td></tr>
+			{% endfor %}
+			{% if s.rows %}
+			<tr class="total">
+				<td></td>
+				<td colspan="{{ 4 if s.customer else 5 }}">{{ _("Total") }} ({{ s.rows|length }} {{ _("jobs") if s.rows|length != 1 else _("job") }})</td>
+				<td class="num">{{ money(s.totals.income) }}</td>
+				<td class="num">{{ money(s.totals.cost) }}</td>
+				<td class="num">{{ money(s.totals.balance) }}</td>
+				<td></td>
+			</tr>
+			{% endif %}
+		</tbody>
+	</table>
+
+	<div class="printed">{{ _("Printed {0} by {1}").format(format_datetime(s.printed_on), s.printed_by) }}</div>
+
+	{% if lh.footer %}<div id="footer-html" class="visible-pdf"><div class="letter-head-footer">{{ lh.footer }}</div></div>{% endif %}
+</body>
+</html>
