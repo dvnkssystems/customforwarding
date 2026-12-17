@@ -152,11 +152,14 @@ doc_events = {
 		"validate": [
 			"forwarding.subscription.enforce_limit",
 			"forwarding.invoice_guard.validate",
+			"forwarding.customer_credit.validate_blocked",
 			"forwarding.sales_invoice.enforce_overseas_zero_rating",
 			"forwarding.credit_note.validate",
 			"forwarding.line_vat.fill_choices",
 		],
 		"before_submit": [
+			"forwarding.customer_credit.refuse_blocked",
+			"forwarding.customer_credit.check_invoice_limit",
 			"forwarding.sales_invoice.block_zero_value_job_invoice",
 			"forwarding.sales_invoice.stamp_seller",
 		],
@@ -214,9 +217,12 @@ doc_events = {
 	},
 	"Operations": {
 		"validate": [
+			"forwarding.customer_credit.validate_blocked",
 			"forwarding.subscription.enforce_limit",
 			"forwarding.child_tables.apply",
+			"forwarding.customer_credit.warn_job_over_limit",
 		],
+		"before_submit": "forwarding.customer_credit.refuse_blocked",
 		# The clearance's Documents table mirrors the job's customs rows (R3-36).
 		"on_update": ["forwarding.clearance_documents.sync_from_job", "forwarding.job_events.on_job_change"],
 		"on_update_after_submit": [
