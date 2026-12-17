@@ -179,6 +179,7 @@ doc_events = {
 		"before_validate": [
 			"forwarding.purchase_invoice.fill_from_job",
 			"forwarding.invoice_currency.fill_exchange_rate",
+			"forwarding.party_accounts.credit_to_in_bill_currency",
 			"forwarding.purchase_invoice.due_from_credit_period",
 		],
 		"validate": [

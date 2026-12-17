@@ -108,6 +108,24 @@ def set_party_accounts(doc, method=None):
 			doc.append("accounts", {"company": company, "account": account})
 
 
+def credit_to_in_bill_currency(doc, method=None):
+	"""before_validate on Purchase Invoice, after its currency is known: a
+	draft whose Credit To is in another currency takes its supplier's own
+	account when that one fits (C7). Credit To is hidden, so nobody could
+	correct one left by the company default or an earlier supplier. Returns
+	keep their bill's account."""
+	if doc.docstatus != 0 or doc.get("is_return") or not (doc.get("credit_to") and doc.get("supplier") and doc.get("company")):
+		return
+	if frappe.get_cached_value("Account", doc.credit_to, "account_currency") == doc.currency:
+		return
+
+	from erpnext.accounts.party import get_party_account
+
+	account = get_party_account("Supplier", doc.supplier, doc.company)
+	if _usable(account, "Payable", doc.company, doc.currency):
+		doc.credit_to = account
+
+
 def debit_to_from_job(doc, method=None):
 	"""before_validate on Sales Invoice: an invoice for a job, in the
 	company currency, books to the job's branch receivable. Credit notes keep

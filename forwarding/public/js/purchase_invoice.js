@@ -4,15 +4,18 @@
 // controller, so a bill opened from the supplier page had no currency
 // ("Exchange Rate is mandatory… None to SAR"). Only empty fields are filled,
 // so on the desk this follows ERPNext's own handler rather than fighting it.
+// The payable account is the exception: it is hidden and always the supplier's,
+// so choosing a supplier replaces the one left by the previous supplier (C7).
 // Wrapped: the desk evaluates doctype JS at global scope, once per DocType.
 (() => {
-	async function bill_party_details(frm) {
+	async function bill_party_details(frm, supplier_changed) {
 		const doc = frm.doc;
-		if (!doc.supplier || !doc.company || doc.docstatus) return;
+		const supplier = doc.supplier;
+		if (!supplier || !doc.company || doc.docstatus) return;
 		const r = await frappe.call({
 			method: "erpnext.accounts.party.get_party_details",
 			args: {
-				party: doc.supplier,
+				party: supplier,
 				party_type: "Supplier",
 				company: doc.company,
 				posting_date: doc.posting_date,
@@ -23,8 +26,11 @@
 			},
 		});
 		const details = (r && r.message) || {};
-		if (frm.doc.supplier !== doc.supplier) return;
+		if (frm.doc.supplier !== supplier) return;
 
+		if (supplier_changed && details.credit_to && frm.doc.credit_to !== details.credit_to) {
+			await frm.set_value("credit_to", details.credit_to);
+		}
 		for (const field of ["currency", "credit_to", "buying_price_list", "supplier_name"]) {
 			if (details[field] && !frm.doc[field]) await frm.set_value(field, details[field]);
 		}
@@ -83,7 +89,7 @@
 		refresh(frm) {
 			if (frm.is_new() && frm.doc.supplier && !frm.doc.currency) bill_party_details(frm);
 		},
-		supplier: bill_party_details,
+		supplier: (frm) => bill_party_details(frm, true),
 		currency: bill_exchange_rate,
 	});
 })();
