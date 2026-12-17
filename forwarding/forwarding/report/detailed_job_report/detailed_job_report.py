@@ -208,7 +208,7 @@ def get_gl_entries(filters, accounting_dimensions):
 		filters, as_dict=1)
 	# list[map(update_direct_payment_id,gl_entries)]
 	if filters.get('presentation_currency'):
-		return convert_to_presentation_currency(gl_entries, currency_map, filters.get('company'))
+		return convert_to_presentation_currency(gl_entries, currency_map, filters)
 	else:
 		return gl_entries
 
