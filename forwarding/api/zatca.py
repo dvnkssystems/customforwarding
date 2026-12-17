@@ -11,6 +11,7 @@ asks here. Nothing here calls ZATCA.
 import frappe
 from frappe import _
 
+from forwarding import customer_credit
 from forwarding.api.bulk import MAX_ROWS
 
 SETTINGS = "ZATCA Business Settings"
@@ -25,7 +26,9 @@ REPORTED = {
 
 @frappe.whitelist()
 def submit_notice(doctype, names):
-	"""{reported: [...]}: those of `names` that submitting sends to ZATCA."""
+	"""What to ask before submitting `names`: {reported: [...]} those sent to
+	ZATCA, and {over_limit: [{name, message}]} those the user would be approving
+	over the customer's credit limit (H12)."""
 	names = frappe.parse_json(names) if isinstance(names, str) else names
 	if not isinstance(names, list):
 		frappe.throw(_("Names must be a list"))
@@ -33,21 +36,28 @@ def submit_notice(doctype, names):
 	if len(names) > MAX_ROWS:
 		frappe.throw(_("Bulk actions take up to {0} rows at a time").format(MAX_ROWS))
 	frappe.has_permission(doctype, "read", throw=True)
+	return {
+		"reported": reported_names(doctype, names),
+		"over_limit": customer_credit.approvals_needed(names) if doctype == "Sales Invoice" else [],
+	}
+
+
+def reported_names(doctype, names):
 	if doctype not in REPORTED or not names:
-		return {"reported": []}
+		return []
 
 	companies = reporting_companies()
 	if not companies:
-		return {"reported": []}
+		return []
 	filters = {"name": ("in", names), "docstatus": 0, "company": ("in", companies)}
 	fieldname, wanted = REPORTED[doctype]
 	if fieldname and frappe.get_meta(doctype).has_field(fieldname):
 		filters[fieldname] = wanted
 	elif wanted:
-		return {"reported": []}
+		return []
 	# get_list, so a record the user cannot read is not confirmed to exist.
 	found = set(frappe.get_list(doctype, filters=filters, pluck="name", limit=0))
-	return {"reported": [n for n in names if n in found]}
+	return [n for n in names if n in found]
 
 
 def reporting_companies():
