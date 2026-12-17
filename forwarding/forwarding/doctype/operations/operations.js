@@ -795,8 +795,8 @@ function apply_job_type_mode(frm) {
 }
 
 function set_narrowing_queries(frm) {
+	// scopes_of_work is a Table MultiSelect: it has no grid, so its query is set on the field itself.
 	frm.set_query("scopes_of_work", scope_query);
-	frm.set_query("scope_of_work", "scopes_of_work", scope_query);
 	frm.set_query("item", "cost_table", estimate_item_query);
 }
 
