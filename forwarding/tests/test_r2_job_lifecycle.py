@@ -9,16 +9,17 @@ import json
 from unittest.mock import patch
 
 import frappe
+import frappe.client
 from frappe.tests import IntegrationTestCase
 from frappe.utils import add_days, nowdate
 
 from forwarding import banners
-from forwarding.api import job_360, job_lifecycle
+from forwarding.api import job_360, job_lifecycle, service_status
 from forwarding.forwarding.doctype.operations.operations import default_expense_account
 from forwarding.patches.v1_0 import job_actions_amend_delete
 from forwarding.quote_to_job import _match
 from forwarding.tests.test_job_360 import ITEM, ensure_submitted, make, make_sales_invoice, submit_job
-from forwarding.tests.test_job_360_p2 import make_transportation
+from forwarding.tests.test_job_360_p2 import make_clearance, make_transportation
 
 
 def submitted(**values):
@@ -94,6 +95,35 @@ class TestCancel(LifecycleCase):
 		check = job_lifecycle.check(job.name)
 		self.assertEqual([r["name"] for r in check["cancel"]["blockers"]], [tt.name])
 
+	def test_cancelled_transportation_preserves_history_and_unblocks_job(self):
+		job = submitted()
+		tt = make_transportation(job)
+		service_status.set_status("Transportation", tt.name, "Cancelled")
+		self.assertEqual(frappe.db.get_value("Transportation", tt.name, "transport_status"), "Cancelled")
+		tt.reload()
+		tt.transport_status = "Planned"
+		with self.assertRaises(frappe.ValidationError):
+			tt.save()
+		self.assertFalse(job_lifecycle.check(job.name)["cancel"]["blockers"])
+		job_lifecycle.cancel_job(job.name)
+		self.assertEqual(frappe.db.get_value("Operations", job.name, "docstatus"), 2)
+		self.assertTrue(frappe.db.exists("Transportation", tt.name))
+
+	def test_cancelled_clearance_preserves_history_and_unblocks_job(self):
+		job = submitted()
+		cc = make_clearance(job)
+		self.assertEqual([r["name"] for r in job_lifecycle.check(job.name)["cancel"]["blockers"]], [cc.name])
+		service_status.set_status("Custom Clearance", cc.name, "Cancelled")
+		self.assertEqual(frappe.db.get_value("Custom Clearance", cc.name, "clearance_status"), "Cancelled")
+		cc.reload()
+		cc.clearance_status = "Draft"
+		with self.assertRaises(frappe.ValidationError):
+			cc.save()
+		self.assertFalse(job_lifecycle.check(job.name)["cancel"]["blockers"])
+		job_lifecycle.cancel_job(job.name)
+		self.assertEqual(frappe.db.get_value("Operations", job.name, "docstatus"), 2)
+		self.assertTrue(frappe.db.exists("Custom Clearance", cc.name))
+
 	def test_cancelled_invoice_does_not_block(self):
 		job = submitted()
 		si = make_sales_invoice(job)
@@ -101,22 +131,190 @@ class TestCancel(LifecycleCase):
 		job_lifecycle.cancel_job(job.name)
 		self.assertEqual(frappe.db.get_value("Operations", job.name, "docstatus"), 2)
 
-	def test_drafts_need_confirmation_then_go_with_the_cancel(self):
+	def test_drafts_block_and_are_never_deleted(self):
+		# H10: they used to be deleted with the cancel.
 		job = submitted()
 		si = make_sales_invoice(job, submit=False)
 		pi = make_purchase_invoice(job, submit=False)
 
-		check = job_lifecycle.check(job.name)
-		self.assertFalse(check["cancel"]["blockers"])
-		self.assertEqual({r["name"] for r in check["cancel"]["drafts"]}, {si.name, pi.name})
+		check = job_lifecycle.check(job.name)["cancel"]
+		self.assertEqual({(r["name"], r["action"]) for r in check["blockers"]}, {(si.name, "draft"), (pi.name, "draft")})
+		self.assertEqual({r["name"] for r in check["drafts"]}, {si.name, pi.name})
 
-		self.assertThrowsNaming(lambda: job_lifecycle.cancel_job(job.name), si.name, pi.name)
+		self.assertThrowsNaming(lambda: job_lifecycle.cancel_job(job.name), si.name, pi.name, "cannot be cancelled. Delete")
+		# As a page from before H10 sends it, through Frappe's own call.
+		with self.assertRaises(frappe.ValidationError):
+			frappe.call(job_lifecycle.cancel_job, job=job.name, delete_drafts=1)
+		self.assertEqual(frappe.db.get_value("Operations", job.name, "docstatus"), 1)
+		self.assertEqual(frappe.db.get_value("Sales Invoice", si.name, "docstatus"), 0)
+		self.assertEqual(frappe.db.get_value("Purchase Invoice", pi.name, "docstatus"), 0)
+
+		# The user deletes them; then the job goes.
+		frappe.delete_doc("Sales Invoice", si.name)
+		frappe.delete_doc("Purchase Invoice", pi.name)
+		job_lifecycle.cancel_job(job.name)
+		self.assertEqual(frappe.db.get_value("Operations", job.name, "docstatus"), 2)
+
+	def test_payments_block_and_are_never_cancelled(self):
+		from forwarding.tests.test_job_360 import make_payment
+
+		job = submitted()
+		si = make_sales_invoice(job)
+		pe = make_payment(si, 100)
+		blockers = job_lifecycle.check(job.name)["cancel"]["blockers"]
+		self.assertEqual([(r["name"], r["action"]) for r in blockers], [(pe.name, "cancel"), (si.name, "cancel")])
+		self.assertThrowsNaming(lambda: job_lifecycle.cancel_job(job.name), pe.name, si.name)
+		self.assertEqual(frappe.db.get_value("Payment Entry", pe.name, "docstatus"), 1)
+		self.assertEqual(frappe.db.get_value("Sales Invoice", si.name, "docstatus"), 1)
+
+	def test_draft_voucher_blocks(self):
+		job = submitted()
+		voucher = frappe.get_doc({"doctype": "Freight Voucher", "freight_job": job.name, "voucher_type": "BCV"})
+		voucher.insert(ignore_permissions=True, ignore_mandatory=True)
+		blockers = job_lifecycle.check(job.name)["cancel"]["blockers"]
+		self.assertEqual([(r["name"], r["action"]) for r in blockers], [(voucher.name, "draft")])
+
+	def test_every_group_is_listed_at_once(self):
+		job = submitted()
+		si, draft, tt = make_sales_invoice(job), make_sales_invoice(job, submit=False), make_transportation(job)
+		self.assertThrowsNaming(
+			lambda: job_lifecycle.cancel_job(job.name), "Cancel these first", si.name, "drafts", draft.name, "Cancel Service", tt.name
+		)
+
+	def test_the_desks_own_cancel_is_held_to_the_same_rule(self):
+		job = submitted()
+		tt = make_transportation(job)
+		si = make_sales_invoice(job, submit=False)
+		self.assertThrowsNaming(lambda: frappe.get_doc("Operations", job.name).cancel(), tt.name, si.name)
 		self.assertEqual(frappe.db.get_value("Operations", job.name, "docstatus"), 1)
 
-		result = job_lifecycle.cancel_job(job.name, delete_drafts=1)
-		self.assertEqual(result["docstatus"], 2)
-		self.assertFalse(frappe.db.exists("Sales Invoice", si.name))
-		self.assertFalse(frappe.db.exists("Purchase Invoice", pi.name))
+	def test_needs_the_cancel_right(self):
+		job = submitted()
+		with patch("frappe.model.document.Document.has_permission", lambda _doc, ptype="read", **_k: ptype != "cancel"):
+			self.assertRaises(frappe.PermissionError, job_lifecycle.cancel_job, job.name)
+		self.assertEqual(frappe.db.get_value("Operations", job.name, "docstatus"), 1)
+
+
+class TestCancelledService(LifecycleCase):
+	def cancelled(self, make_service, job, **values):
+		doc = make_service(job, **values)
+		service_status.set_status(doc.doctype, doc.name, "Cancelled")
+		return doc.reload()
+
+	def test_has_no_way_back(self):
+		job = submitted()
+		for make_service in (make_transportation, make_clearance):
+			doc = self.cancelled(make_service, job)
+			field = service_status.FLOWS[doc.doctype]["field"]
+			state = service_status.get_status(doc.doctype, doc.name)
+			self.assertEqual((state["next_status"], state["extra"]), (None, []))
+			for status in service_status.FLOWS[doc.doctype]["steps"]:
+				with self.assertRaises(frappe.ValidationError):
+					service_status.set_status(doc.doctype, doc.name, status)
+				with self.assertRaisesRegex(frappe.ValidationError, "cannot be reopened"):
+					frappe.client.set_value(doc.doctype, doc.name, field, status)
+			self.assertEqual(frappe.db.get_value(doc.doctype, doc.name, field), "Cancelled")
+
+	def test_a_duplicate_starts_again(self):
+		tt = self.cancelled(make_transportation, submitted())
+		self.assertNotEqual(frappe.copy_doc(tt, ignore_no_copy=False).transport_status, "Cancelled")
+
+	def test_a_draft_clearance_needs_no_bayan_to_be_cancelled(self):
+		cc = self.cancelled(make_clearance, submitted(), bayyan_number=None, bayyan_date=None)
+		self.assertEqual(cc.clearance_status, "Cancelled")
+
+	def test_needs_write_on_the_service(self):
+		tt = make_transportation(submitted())
+		with patch("frappe.model.document.Document.has_permission", lambda _doc, ptype="read", **_k: ptype != "write"):
+			self.assertRaises(frappe.PermissionError, service_status.set_status, "Transportation", tt.name, "Cancelled")
+		self.assertEqual(frappe.db.get_value("Transportation", tt.name, "transport_status"), "Planned")
+
+	def test_costs_stay_on_the_job_and_later_edits_do_not_reach_it(self):
+		job = submitted()
+		tt = make_transportation(job, cost_table=[{"item": ITEM, "cost": 100}])
+		costs = lambda: frappe.get_all("Cost Table", {"parent": job.name, "parentfield": "cost_table"}, ["item", "cost"], order_by="idx")
+		before = costs()
+		tt = self.cancelled(lambda _job: tt, job)
+		tt.cost_table[0].cost = 999
+		tt.save()
+		self.assertEqual(costs(), before)
+
+	def test_job_containers_no_longer_reach_a_cancelled_clearance(self):
+		job = submitted()
+		cc = self.cancelled(make_clearance, job)
+		job.reload()
+		job.append("container_details", {"container_no": "TCNU7654321"})
+		job.sync_clearance_containers()
+		self.assertFalse(frappe.db.exists("Operations Clearance Container", {"parent": cc.name}))
+
+	def test_is_left_out_of_the_jobs_live_services(self):
+		job = submitted()
+		cc = self.cancelled(make_clearance, job)
+		self.assertEqual(service_status.live_services("Custom Clearance", job.name), [])
+		live = make_clearance(job)
+		self.assertNotEqual(live.name, cc.name)
+		self.assertEqual(service_status.live_services("Custom Clearance", job.name), [live.name])
+
+	def test_proof_of_delivery_skips_a_cancelled_transport(self):
+		from forwarding.pod_print import _transport
+
+		job = submitted()
+		tt = make_transportation(job, destination_location_address="Warehouse 4")
+		self.assertEqual(_transport(job).address, "Warehouse 4")
+		self.cancelled(lambda _job: tt, job)
+		self.assertFalse(_transport(job))
+
+	def test_its_missing_papers_are_not_waited_for(self):
+		job = submitted()
+		tt = make_transportation(job)
+		listed = [r.document for r in tt.document_table] or [""]
+		document = frappe.db.get_value("Document List", {"name": ["not in", listed]}, "name")
+		if not document:
+			self.skipTest("needs a Document List record")
+		tt.reload()
+		tt.append("document_table", {"document": document, "received": "No"})
+		tt.save()
+		pending = lambda: len(job_360.build(job.name)["kpis"]["pending_documents"])
+		before = pending()
+		self.cancelled(lambda _job: tt, job)
+		self.assertEqual(pending(), before - 1)
+
+	def test_none_is_added_to_a_cancelled_job(self):
+		job = submitted()
+		kept = self.cancelled(make_transportation, job)
+		job_lifecycle.cancel_job(job.name)
+		for make_service in (make_transportation, make_clearance):
+			self.assertThrowsNaming(lambda: make_service(job), job.name, "is cancelled")
+		# The one it already had can still be opened and saved.
+		kept.reload().save()
+
+
+class TestCancelLocks(LifecycleCase):
+	"""What each side reads with a row lock; the waiting itself needs two
+	connections (see invoice_guard)."""
+
+	def locked_jobs(self, fn):
+		seen, sql = [], frappe.db.sql
+
+		def spy(query, values=(), *args, **kwargs):
+			if "FOR UPDATE" in str(query).upper() and "tabOperations`" in str(query):
+				seen.append(str(query))
+			return sql(query, values, *args, **kwargs)
+
+		with patch.object(frappe.db, "sql", spy):
+			fn()
+		return len(seen)
+
+	def test_a_new_link_locks_the_job_an_old_one_does_not(self):
+		job = submitted()
+		made = []
+		self.assertTrue(self.locked_jobs(lambda: made.append(make_transportation(job))))
+		self.assertFalse(self.locked_jobs(made[0].reload().save))
+		self.assertTrue(self.locked_jobs(lambda: made.append(make_sales_invoice(job, submit=False))))
+
+	def test_the_cancel_locks_the_job(self):
+		job = submitted()
+		self.assertTrue(self.locked_jobs(lambda: job_lifecycle.cancel_job(job.name)))
 
 
 class TestDelete(LifecycleCase):

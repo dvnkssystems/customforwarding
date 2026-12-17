@@ -8,7 +8,9 @@ from frappe import _
 from frappe.model.document import Document
 from frappe.utils import formatdate, getdate, nowdate
 
+from forwarding.api.service_status import guard_cancelled, is_cancelled
 from forwarding.child_tables import copy_from_job, sync_costs_to_job
+from forwarding.invoice_guard import refuse_cancelled_job
 from forwarding.naming import service_name
 
 
@@ -121,6 +123,11 @@ class Transportation(Document):
 		return lines
 
 	def validate(self):
+		guard_cancelled(self)
+		refuse_cancelled_job(self)
+		if is_cancelled(self):
+			# Kept as history (H10): it no longer changes its job.
+			return
 		self.warn_expired_papers()
 		# The job keeps a copy of every cost row (forwarding.child_tables).
 		sync_costs_to_job(self)

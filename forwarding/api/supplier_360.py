@@ -66,8 +66,8 @@ DOCUMENT_LIMIT = 200
 INACTIVE_JOB_STATUSES = ("Closed", "Cancelled")
 # A service in one of these is finished.
 DONE_STATUSES = {
-	"Transportation": ("Delivered", "Container Returned"),
-	"Custom Clearance": ("Released", "Rejected"),
+	"Transportation": ("Delivered", "Container Returned", "Cancelled"),
+	"Custom Clearance": ("Released", "Rejected", "Cancelled"),
 }
 # Finished and billable: S2 nudges for a supplier invoice on these.
 DELIVERED_STATUSES = {

@@ -23,6 +23,7 @@ from frappe.utils import cint, cstr, date_diff, flt, get_datetime, getdate, now_
 
 from forwarding import banners as job_banners
 from forwarding import party_360
+from forwarding.api.service_status import is_cancelled
 from forwarding.estimation import job_figures
 from forwarding.forwarding.doctype.operations.operations import (
 	default_cutoff_milestones,
@@ -326,7 +327,8 @@ def job_kpis(doc, documents, charges, linked, submitted_si, today, credit_notes=
 		# What the job offers work for, within its scope (M-05, M-06): a
 		# service it does not hold raises no alert.
 		service_types=job_service_types(doc),
-		custom_clearance_count=len(linked["Custom Clearance"]),
+		# A cancelled clearance is not one the job still has (H10).
+		custom_clearance_count=sum(r.get("clearance_status") != "Cancelled" for r in linked["Custom Clearance"]),
 		overdue_invoices=[
 			si.name
 			for si in submitted_si
@@ -601,7 +603,11 @@ def _documents(doc, linked, children):
 	for dt in LINKED:
 		for parent in linked[dt]:
 			for r in children.get((dt, parent.name), {}).get("Document Table", []):
-				rows.append(row(r, dt, parent.name))
+				found = row(r, dt, parent.name)
+				# Nobody is waiting for a cancelled service's papers (H10);
+				# what it did receive still shows.
+				if found["received"] or not is_cancelled(dict(parent, doctype=dt)):
+					rows.append(found)
 	# The job's own rows come first, so the merged row stays on the job.
 	return party_360.merge_documents(rows, lambda _r: doc.name)
 

@@ -138,7 +138,7 @@ class TestServiceStatusSteps(R3BackendCase):
 			("Draft", "Submitted to Customs", "Submit to Customs"),
 		)
 		self.assertEqual([f["fieldname"] for f in state["next_needs"]], ["bayyan_number", "bayyan_date"])
-		self.assertEqual([e["status"] for e in state["extra"]], ["Rejected"])
+		self.assertEqual([e["status"] for e in state["extra"]], ["Rejected", "Cancelled"])
 
 		with self.assertRaisesRegex(frappe.ValidationError, "it can only move to"):
 			set_status("Custom Clearance", cc.name, "Released")
@@ -157,7 +157,10 @@ class TestServiceStatusSteps(R3BackendCase):
 		self.assertEqual(set_status("Custom Clearance", cc.name, "Under Review")["next_label"], "Mark Duty Assessed")
 		self.assertEqual(set_status("Custom Clearance", cc.name, "Duty Assessed")["next_label"], "Mark Released")
 		state = set_status("Custom Clearance", cc.name, "Released")
-		self.assertEqual((state["status"], state["next_status"], state["extra"]), ("Released", None, []))
+		self.assertEqual(
+			(state["status"], state["next_status"], [e["label"] for e in state["extra"]]),
+			("Released", None, ["Cancel Service"]),
+		)
 		self.assertTrue(frappe.db.get_value("Custom Clearance", cc.name, "clearance_date"))
 
 	def test_rejected_from_draft_then_submitted_again(self):
@@ -187,9 +190,11 @@ class TestServiceStatusSteps(R3BackendCase):
 		state = set_status("Transportation", tt.name, "In Transit", {"vehicle": vehicle, "driver": driver})
 		self.assertEqual((state["status"], state["next_label"]), ("In Transit", "Mark Delivered"))
 		state = set_status("Transportation", tt.name, "Delivered", {"destination_location_address": "Warehouse 4, Riyadh"})
-		self.assertEqual((state["next_status"], [e["label"] for e in state["extra"]]), (None, ["Mark Container Returned"]))
+		self.assertEqual((state["next_status"], [e["label"] for e in state["extra"]]), (None, ["Mark Container Returned", "Cancel Service"]))
 		self.assertTrue(frappe.db.get_value("Transportation", tt.name, "delivery_date"))
-		self.assertEqual(set_status("Transportation", tt.name, "Container Returned")["extra"], [])
+		self.assertEqual(
+			[e["label"] for e in set_status("Transportation", tt.name, "Container Returned")["extra"]], ["Cancel Service"]
+		)
 
 
 class TestTransportRoute(R3BackendCase):

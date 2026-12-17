@@ -829,13 +829,16 @@ class Operations(Document):
 
 	def sync_clearance_containers(self):
 		"""Add the job's new containers to its Custom Clearance's Containers
-		table, without saving the clearance (rows are inserted directly)."""
+		table, without saving the clearance (rows are inserted directly). A
+		cancelled clearance is left as it was (H10)."""
 		if self.docstatus == 2:
 			return
 		containers = job_containers(self)
 		if not containers:
 			return
-		for name in frappe.get_all("Custom Clearance", filters={"operations": self.name}, pluck="name"):
+		from forwarding.api.service_status import live_services
+
+		for name in live_services("Custom Clearance", self.name):
 			clearance = frappe.get_doc("Custom Clearance", name)
 			for row in add_clearance_containers(clearance, containers):
 				row.db_insert()
@@ -883,6 +886,15 @@ class Operations(Document):
 			project.flags.ignore_permissions = True
 			project.insert(set_name=self.name)
 		self.db_set("project", self.name, update_modified=False)
+
+	def before_cancel(self):
+		"""Refused while records linked to the job are still to be handled
+		(H10), however it is cancelled: the app, the desk, the list's bulk
+		action. The save has locked the job's row by now."""
+		from forwarding.api.job_lifecycle import refuse_if_linked
+
+		if not self.flags.ignore_links:
+			refuse_if_linked(self.name)
 
 	def on_update(self):
 		self.ensure_project()

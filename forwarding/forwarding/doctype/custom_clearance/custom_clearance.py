@@ -7,6 +7,7 @@ import frappe
 from frappe import _
 from frappe.model.document import Document
 
+from forwarding.api.service_status import guard_cancelled, is_cancelled
 from forwarding.child_tables import (
 	add_clearance_containers,
 	copy_from_job,
@@ -15,13 +16,15 @@ from forwarding.child_tables import (
 	sync_costs_to_job,
 )
 from forwarding.clearance_documents import mark_customs_rows, sync_to_job
+from forwarding.invoice_guard import refuse_cancelled_job
 from forwarding.naming import service_name
 
 
 # Before the declaration is filed there is no Bayan yet; a clearance can also
-# be rejected before it was filed (R3-39: Rejected from any step).
+# be rejected before it was filed (R3-39: Rejected from any step), or
+# cancelled (H10).
 BAYAN_OPTIONAL_STATUS = "Draft"
-BAYAN_OPTIONAL_STATUSES = (BAYAN_OPTIONAL_STATUS, "Rejected")
+BAYAN_OPTIONAL_STATUSES = (BAYAN_OPTIONAL_STATUS, "Rejected", "Cancelled")
 
 
 class CustomClearance(Document):
@@ -42,10 +45,16 @@ class CustomClearance(Document):
 		copy_from_job(self, "clearance_documents")
 
 	def validate(self):
+		guard_cancelled(self)
+		refuse_cancelled_job(self)
 		# Its Documents table is the job's Customs Clearance rows (R3-36).
 		mark_customs_rows(self)
 		self.validate_bayan_number()
 		self.validate_bayan()
+		if is_cancelled(self):
+			# Kept as history (H10): it no longer changes its job, nor takes
+			# the job's new containers.
+			return
 		# The job keeps a copy of every cost row (forwarding.child_tables).
 		sync_costs_to_job(self)
 		self.add_job_containers()

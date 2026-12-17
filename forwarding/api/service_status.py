@@ -23,6 +23,10 @@ Custom Clearance   Draft -> Submitted to Customs -> Under Review
 Transportation     Planned -> In Transit -> Delivered, then Container
                    Returned from the More menu. Start transit needs the
                    Vehicle and Driver; Mark Delivered the delivery address.
+Both               Cancelled from any status ("Cancel Service", H10). It is
+                   final: the record is kept as history, no longer holds up
+                   the job's cancel, and is never brought back (guard_cancelled
+                   refuses that on every save, not only here).
 
 Only the next step (or an extra move) is accepted, so the status cannot jump
 or go back. `values` sets only the fields that step asks for; anything else in
@@ -34,6 +38,8 @@ import frappe
 from frappe import _
 from frappe.utils import nowdate, nowtime
 
+CANCELLED = "Cancelled"
+
 FLOWS = {
 	"Custom Clearance": {
 		"field": "clearance_status",
@@ -44,9 +50,13 @@ FLOWS = {
 			"Duty Assessed": "Mark Duty Assessed",
 			"Released": "Mark Released",
 			"Rejected": "Mark Rejected",
+			"Cancelled": "Cancel Service",
 		},
 		# extra status -> statuses it can be reached from
-		"extra": {"Rejected": ["Draft", "Submitted to Customs", "Under Review", "Duty Assessed"]},
+		"extra": {
+			"Rejected": ["Draft", "Submitted to Customs", "Under Review", "Duty Assessed"],
+			"Cancelled": ["Draft", "Submitted to Customs", "Under Review", "Duty Assessed", "Released", "Rejected"],
+		},
 		# a status reached from outside the main path -> where it goes next
 		"resume": {"Rejected": "Submitted to Customs"},
 		"needs": {"Submitted to Customs": ["bayyan_number", "bayyan_date"]},
@@ -62,8 +72,12 @@ FLOWS = {
 			"In Transit": "Start transit",
 			"Delivered": "Mark Delivered",
 			"Container Returned": "Mark Container Returned",
+			"Cancelled": "Cancel Service",
 		},
-		"extra": {"Container Returned": ["Delivered"]},
+		"extra": {
+			"Container Returned": ["Delivered"],
+			"Cancelled": ["Planned", "In Transit", "Delivered", "Container Returned"],
+		},
 		"resume": {},
 		# The truck and its driver before it leaves; where it went before it
 		# is delivered (ONE Freight, 2 Nov: one went Planned -> Delivered
@@ -82,6 +96,36 @@ def _flow(doctype):
 	if not flow:
 		frappe.throw(_("Status steps are only kept for {0}.").format(", ".join(FLOWS)))
 	return flow
+
+
+def is_cancelled(doc):
+	"""Whether a service (a document or a row with its status field) was
+	cancelled. False for a DocType with no status steps."""
+	flow = FLOWS.get(doc.get("doctype"))
+	return bool(flow and doc.get(flow["field"]) == CANCELLED)
+
+
+def live_services(doctype, job):
+	"""Names of the job's records of `doctype`, cancelled services left out."""
+	flow = FLOWS.get(doctype)
+	fields = ["name", flow["field"]] if flow else ["name"]
+	rows = frappe.get_all(
+		doctype, filters={"operations": job, "docstatus": ["<", 2]}, fields=fields, order_by="name"
+	)
+	return [r.name for r in rows if not is_cancelled({**r, "doctype": doctype})]
+
+
+def guard_cancelled(doc):
+	"""validate on both DocTypes: a cancelled service stays cancelled,
+	whichever way it is saved (form, set_value, import)."""
+	before = doc.get_doc_before_save()
+	if before and is_cancelled(before) and not is_cancelled(doc):
+		frappe.throw(
+			_("{0} {1} is cancelled and cannot be reopened. Create a new one instead.").format(
+				_(doc.doctype), frappe.bold(doc.name)
+			),
+			title=_("Service cancelled"),
+		)
 
 
 def current_status(doc, flow=None):

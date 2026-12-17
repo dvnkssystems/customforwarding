@@ -19,6 +19,9 @@ Clearance saved (Custom Clearance.on_update -> `sync_to_job`)
 	here, removed there). A customs row on the job the clearance never had
 	(added on the job since) is added to the clearance.
 
+A cancelled clearance (Clearance Status Cancelled, H10) is history: it is left
+out both ways.
+
 Job saved (Operations on_update -> `sync_from_job`)
 	The job is the reference: each clearance of the job (not cancelled) ends
 	up with exactly the job's customs rows, updated, added or deleted.
@@ -30,6 +33,8 @@ the old list back over the new one.
 
 import frappe
 from frappe.utils import cstr, now
+
+from forwarding.api.service_status import is_cancelled, live_services
 
 CUSTOMS = "Customs Clearance"
 TABLE = "Document Table"
@@ -108,7 +113,7 @@ def mark_customs_rows(clearance):
 
 def sync_to_job(clearance):
 	"""Mirror a saved clearance's rows onto its job (see module docstring)."""
-	if not clearance.get("operations") or clearance.docstatus == 2:
+	if not clearance.get("operations") or clearance.docstatus == 2 or is_cancelled(clearance):
 		return
 	job = clearance.operations
 	before = clearance.get_doc_before_save()
@@ -155,7 +160,7 @@ def sync_from_job(job, method=None):
 	job's customs rows."""
 	if job.docstatus == 2:
 		return
-	clearances = frappe.get_all("Custom Clearance", filters={"operations": job.name, "docstatus": ["<", 2]}, pluck="name")
+	clearances = live_services("Custom Clearance", job.name)
 	if not clearances:
 		return
 	job_rows = _keyed([r for r in job.get(FIELD) or [] if is_customs(r)])
