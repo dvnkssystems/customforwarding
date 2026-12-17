@@ -163,20 +163,21 @@ doc_events = {
 			"forwarding.sales_invoice.block_zero_value_job_invoice",
 			"forwarding.sales_invoice.stamp_seller",
 		],
-		"on_update": [
-			"forwarding.custom_methods.update_cost_table_in_operations",
-			"forwarding.job_events.on_sales_invoice_change",
-		],
+		"on_update": "forwarding.job_events.on_sales_invoice_change",
 		"on_submit": [
 			"forwarding.job_events.on_sales_invoice_change",
+			"forwarding.job_actuals.on_invoice_change",
 			"forwarding.sales_invoice.warn_missing_seller_details",
 			"forwarding.sales_invoice.warn_missing_buyer_vat",
 		],
 		"on_cancel": [
-			"forwarding.custom_methods.update_cost_table_in_operations_on_cancle",
 			"forwarding.job_events.on_sales_invoice_change",
+			"forwarding.job_actuals.on_invoice_change",
 		],
-		"on_update_after_submit": "forwarding.job_events.on_sales_invoice_change",
+		"on_update_after_submit": [
+			"forwarding.job_events.on_sales_invoice_change",
+			"forwarding.job_actuals.on_invoice_change",
+		],
 		"on_trash": "forwarding.job_events.on_sales_invoice_change",
 	},
     "Purchase Invoice": {
@@ -192,30 +193,36 @@ doc_events = {
 			"forwarding.invoice_guard.validate",
 			"forwarding.purchase_invoice.warn_unlinked",
 		],
-		"on_update": [
-			"forwarding.custom_methods.update_cost_table_in_operations",
+		"on_update": "forwarding.job_events.on_linked_change",
+		"on_submit": ["forwarding.job_events.on_linked_change", "forwarding.job_actuals.on_invoice_change"],
+		"on_cancel": ["forwarding.job_events.on_linked_change", "forwarding.job_actuals.on_invoice_change"],
+		"on_update_after_submit": [
 			"forwarding.job_events.on_linked_change",
+			"forwarding.job_actuals.on_invoice_change",
 		],
-		"on_submit": "forwarding.job_events.on_linked_change",
-		"on_cancel": [
-			"forwarding.custom_methods.update_cost_table_in_operations_on_cancle",
-			"forwarding.job_events.on_linked_change",
-		],
-		"on_update_after_submit": "forwarding.job_events.on_linked_change",
 		"on_trash": "forwarding.job_events.on_linked_change",
 	},
 	"Payment Entry": {
-		"before_validate": "forwarding.purchase_invoice.payment_branch_from_bill",
+		"before_validate": [
+			"forwarding.purchase_invoice.payment_branch_from_bill",
+			"forwarding.job_actuals.payment_project",
+		],
 		"on_update": "forwarding.job_events.clear_payment_party_cache",
 		"on_trash": "forwarding.job_events.clear_payment_party_cache",
-		"on_submit": "forwarding.job_events.on_payment_change",
-		"on_cancel": "forwarding.job_events.on_payment_change",
+		"on_submit": ["forwarding.job_events.on_payment_change", "forwarding.job_actuals.on_payment_change"],
+		"on_cancel": ["forwarding.job_events.on_payment_change", "forwarding.job_actuals.on_payment_change"],
+		"on_update_after_submit": "forwarding.job_actuals.on_payment_reconciled",
 	},
 	"Journal Entry": {
-		"on_submit": "forwarding.job_events.on_payment_change",
-		"on_cancel": "forwarding.job_events.on_payment_change",
+		"on_submit": ["forwarding.job_events.on_payment_change", "forwarding.job_actuals.on_payment_change"],
+		"on_cancel": ["forwarding.job_events.on_payment_change", "forwarding.job_actuals.on_payment_change"],
+		"on_update_after_submit": "forwarding.job_actuals.on_payment_reconciled",
+	},
+	"Unreconcile Payment": {
+		"on_submit": "forwarding.job_actuals.on_payment_change",
 	},
 	"Operations": {
+		"before_insert": "forwarding.job_actuals.reset_copied",
 		"validate": [
 			"forwarding.customer_credit.validate_blocked",
 			"forwarding.subscription.enforce_limit",

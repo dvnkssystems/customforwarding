@@ -24,32 +24,6 @@ def item_query(doctype, txt, searchfield, start, page_len, filters):
 def get_cost_table_details(project, item):
 	return frappe.db.get_all("Cost Table",filters={"parent":project,"item":item},
 									fields=["name","pending_amount"])
-									
-def update_cost_table_in_operations(doc,method=None):
-	frappe.msgprint(doc.name)
-	items = doc.get("items")
-	if doc.docstatus != 2 and doc.operations and doc.update_cost:
-		for item in items:
-			frappe.msgprint(item.cost_table)
-			cost_table_doc = frappe.get_cached_doc("Cost Table",item.cost_table)
-			if doc.doctype=="Sales Invoice":
-				cost_table_doc.received_amount += item.amount
-			if doc.doctype=="Purchase Invoice":
-				cost_table_doc.paid_amount += item.amount
-			cost_table_doc.save()
-			frappe.db.commit()
-			
-def update_cost_table_in_operations_on_cancle(doc,method=None):
-	items = doc.get("items")
-	if doc.status == "Paid" and doc.operations  and doc.update_cost:
-		for item in items:
-			cost_table_doc = frappe.get_cached_doc("Cost Table",item.cost_table)
-			if doc.doctype=="Sales Invoice":
-				cost_table_doc.received_amount -= item.amount
-			if doc.doctype=="Purchase Invoice":
-				cost_table_doc.paid_amount -= item.amount
-			cost_table_doc.save()
-			frappe.db.commit()
 
 
 @frappe.whitelist()
