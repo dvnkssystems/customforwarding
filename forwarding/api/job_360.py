@@ -19,6 +19,7 @@ import json
 
 import frappe
 from frappe import _
+from frappe.query_builder.functions import Sum
 from frappe.utils import cint, cstr, date_diff, flt, get_datetime, getdate, now_datetime, nowdate
 
 from forwarding import banners as job_banners
@@ -700,31 +701,38 @@ def _invoices(job):
 		order_by="posting_date asc, creation asc",
 	)
 
-	payments = []
-	if si:
-		pe = frappe.qb.DocType("Payment Entry")
-		ref = frappe.qb.DocType("Payment Entry Reference")
-		payments = (
-			frappe.qb.from_(pe)
-			.join(ref)
-			.on(ref.parent == pe.name)
-			.select(
-				pe.name,
-				pe.posting_date,
-				pe.paid_amount,
-				pe.payment_type,
-				pe.docstatus,
-				ref.reference_name.as_("against_invoice"),
-			)
-			.where(
-				(ref.reference_doctype == "Sales Invoice")
-				& ref.reference_name.isin([s.name for s in si])
-				& (pe.docstatus < 2)
-			)
-			.orderby(pe.posting_date)
-			.run(as_dict=True)
-		)
+	payments = [
+		*_payments_against("Sales Invoice", [s.name for s in si]),
+		*_payments_against("Purchase Invoice", [p.name for p in pi]),
+	]
+	payments.sort(key=lambda r: (r.posting_date, r.name))
 	return {"sales": si, "purchase": pi, "payments": payments}
+
+
+def _payments_against(doctype, invoices):
+	"""A row per payment and invoice (not cancelled). allocated_amount is what
+	went to that invoice: paid_amount may settle other jobs' bills too."""
+	if not invoices:
+		return []
+	pe = frappe.qb.DocType("Payment Entry")
+	ref = frappe.qb.DocType("Payment Entry Reference")
+	return (
+		frappe.qb.from_(pe)
+		.join(ref)
+		.on(ref.parent == pe.name)
+		.select(
+			pe.name,
+			pe.posting_date,
+			pe.paid_amount,
+			pe.payment_type,
+			pe.docstatus,
+			ref.reference_name.as_("against_invoice"),
+			Sum(ref.allocated_amount).as_("allocated_amount"),
+		)
+		.where((ref.reference_doctype == doctype) & ref.reference_name.isin(invoices) & (pe.docstatus < 2))
+		.groupby(pe.name, pe.posting_date, pe.paid_amount, pe.payment_type, pe.docstatus, ref.reference_name)
+		.run(as_dict=True)
+	)
 
 
 def _units(doc):
