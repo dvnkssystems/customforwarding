@@ -229,9 +229,10 @@ doc_events = {
 			"forwarding.child_tables.apply",
 			"forwarding.customer_credit.warn_over_limit",
 			"forwarding.job_actuals.keep_current",
+			"forwarding.duplicates.warn",
 		],
-		"before_update_after_submit": "forwarding.job_actuals.keep_current",
 		"before_submit": "forwarding.customer_credit.refuse_blocked",
+		"before_update_after_submit": ["forwarding.job_actuals.keep_current", "forwarding.duplicates.warn"],
 		# The clearance's Documents table mirrors the job's customs rows (R3-36).
 		"on_update": ["forwarding.clearance_documents.sync_from_job", "forwarding.job_events.on_job_change"],
 		"on_update_after_submit": [
@@ -273,6 +274,7 @@ doc_events = {
 			"forwarding.party_documents.validate",
 			"forwarding.party_validation.validate_cr_no",
 			"forwarding.party_validation.validate_customer_branch",
+			"forwarding.duplicates.warn",
 		],
 		"on_update": "forwarding.job_events.on_customer_change",
 		"on_trash": "forwarding.job_events.on_customer_change",
