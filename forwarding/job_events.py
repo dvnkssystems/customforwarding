@@ -298,8 +298,11 @@ def on_party_detail_change(doc, method=None):
 
 
 def on_file_change(doc, method=None):
-	"""Files attached to a Customer or Supplier count as documents on file."""
-	if doc.get("attached_to_doctype") == "Customer":
+	"""Files attached to a Customer or Supplier count as documents on file, and
+	a job's show on its Documents tab (H9)."""
+	if doc.get("attached_to_doctype") == "Operations":
+		clear_job_cache(doc.get("attached_to_name"))
+	elif doc.get("attached_to_doctype") == "Customer":
 		clear_customer_cache(doc.get("attached_to_name"))
 	elif doc.get("attached_to_doctype") == "Supplier":
 		clear_supplier_cache(doc.get("attached_to_name"))

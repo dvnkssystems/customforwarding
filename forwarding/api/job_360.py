@@ -380,9 +380,10 @@ def build(job):
 	invoices = _invoices(job)
 
 	documents = _documents(doc, linked, children)
+	attached = _attached_files(doc, linked, children)
 	charges = _charges(doc, linked, children)
 	units = _units(doc)
-	_tag_units(units, [*documents, *charges], linked, children)
+	_tag_units(units, [*documents, *attached, *charges], linked, children)
 	submitted_si = [si for si in invoices["sales"] if si.docstatus == 1 and not si.is_return]
 	credit_notes = [si for si in invoices["sales"] if si.docstatus == 1 and si.is_return]
 	kpis, ctx = job_kpis(doc, documents, charges, linked, submitted_si, today, credit_notes)
@@ -434,7 +435,9 @@ def build(job):
 			],
 		},
 		"units": units,
-		"documents": documents,
+		# The checklist, then files attached to the job itself (H9). The KPIs
+		# and the awaiting-documents banner count the checklist only.
+		"documents": [*documents, *attached],
 		"charges": charges,
 		# Est. and actual income, expense, profit and variance: the job's row of
 		# the Estimation vs Actual report, from the same function (M-03).
@@ -601,6 +604,17 @@ def _documents(doc, linked, children):
 				rows.append(row(r, dt, parent.name))
 	# The job's own rows come first, so the merged row stays on the job.
 	return party_360.merge_documents(rows, lambda _r: doc.name)
+
+
+def _attached_files(doc, linked, children):
+	"""Files attached to the job that no document row already shows (H9): they
+	were only in Activity. `attached` tells them from the checklist's rows."""
+	shown = {r.attach for r in doc.get("document_table") or [] if r.attach}
+	for dt in LINKED:
+		for parent in linked[dt]:
+			rows = children.get((dt, parent.name), {}).get("Document Table", [])
+			shown.update(r.attach for r in rows if r.attach)
+	return [dict(r, attached=1) for r in party_360.attached_file_rows("Operations", doc.name, shown)]
 
 
 def _charges(doc, linked, children):
