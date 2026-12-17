@@ -29,14 +29,10 @@ class TestJobActuals(IntegrationTestCase):
 	def new_job(self):
 		job = make()
 		for item, cost, rate in ((self.items[0], 1000, 1500), (self.items[1], 100, 300)):
-			job.append("cost_table", {"item_name": item, "cost": cost, "rate": rate})
+			job.append("cost_table", {"item": item, "cost": cost, "rate": rate})
 		job.save(ignore_permissions=True)
 		job.submit()
-		rows = [r.name for r in job.cost_table]
-		# Which items suit a job is another rule's test.
-		for row, item in zip(rows, self.items, strict=True):
-			frappe.db.set_value("Cost Table", row, "item", item)
-		return job, rows
+		return job, [r.name for r in job.cost_table]
 
 	def figures(self, *fields, rows=None):
 		fields = fields or ["paid_amount", "pending_amount"]

@@ -404,9 +404,24 @@ class Operations(Document):
 			missing.extend(row._get_missing_mandatory_fields())
 		problems.extend(strip_html(msg) for _fieldname, msg in missing)
 		problems.extend(self.missing_ports())
+		problems.extend(self.estimate_rows_without_item())
 		if not has_estimate(self):
 			problems.append(_("Add an estimate: a cost sheet row with an Est. Selling above 0."))
 		return problems
+
+	def estimate_rows_without_item(self):
+		"""Every Estimate row names its charge item before the job is submitted
+		(H17): the invoice made from a row without one could not be saved, and
+		by then the job's estimate was locked. A draft may still be saved, so a
+		job made from an older quote can be priced later. The app links this
+		wording to the row."""
+		return [
+			_("{0} is required in row {1} of {2}").format(
+				_(row.meta.get_label("item")), row.idx, _(self.meta.get_label("cost_table"))
+			)
+			for row in self.get("cost_table") or []
+			if not row.item
+		]
 
 	def missing_ports(self):
 		"""A Sea or Air job is submitted with both ports (ONE Freight, 2 Nov:

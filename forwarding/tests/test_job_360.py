@@ -98,9 +98,21 @@ def make(**values):
 	return job
 
 
+def charge_item():
+	"""An Item any job may carry: its name has none of the words the job type
+	and mode rules leave out."""
+	name = "_T Estimate Charge"
+	if not frappe.db.exists("Item", name):
+		like = frappe.get_doc("Item", {"is_stock_item": 0, "is_fixed_asset": 0, "disabled": 0, "has_variants": 0})
+		item = frappe.copy_doc(like)
+		item.item_code = item.item_name = name
+		item.insert(ignore_permissions=True)
+	return name
+
+
 def add_estimate(job, selling=1000, cost=0):
 	"""Give a draft job the estimate it needs before it can be submitted (M-02)."""
-	job.append("cost_table", {"item_name": "Estimate", "rate": selling, "cost": cost})
+	job.append("cost_table", {"item": charge_item(), "rate": selling, "cost": cost})
 	job.save(ignore_permissions=True)
 	return job
 
@@ -109,6 +121,9 @@ def submit_job(job):
 	"""Submit a job, adding an estimate row first when it has none."""
 	if not any((row.rate or 0) > 0 for row in job.cost_table):
 		add_estimate(job)
+	# A submitted estimate row names its item (H17).
+	for row in job.cost_table:
+		row.item = row.item or charge_item()
 	job.submit()
 	return job
 
