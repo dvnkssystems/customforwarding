@@ -16,6 +16,7 @@ estimate has no row here and only counts in the job's actual cost.
 """
 
 import frappe
+from frappe import _
 from frappe.utils import flt
 
 from forwarding import party_360
@@ -26,6 +27,8 @@ FIELDS = {
 	"Purchase Invoice": ("paid_amount", "pending_amount", "cost"),
 	"Sales Invoice": ("received_amount", "pending_amount_to_receive", "rate"),
 }
+
+REPORT_AMOUNTS = ("cost", "rate", "actual_cost", "actual_income", "paid_amount", "received_amount")
 
 
 # -- Hooks -----------------------------------------------------------------------------
@@ -189,3 +192,55 @@ def settled_share(invoice):
 		return 0
 	currency = frappe.get_cached_value("Company", invoice.company, "default_currency")
 	return min(max(1 - party_360.base_outstanding(invoice, currency) / total, 0), 1)
+
+
+# -- Job reports -----------------------------------------------------------------------------
+
+
+def report_rows(jobs):
+	"""{job: its cost rows} with actual_cost / actual_income on each, for the
+	job reports (H13). What the ledger holds beyond the rows (a charge outside
+	the estimate, a journal entry) goes on a line of its own, so a job's lines
+	add up to its figures in Estimation vs Actual."""
+	from forwarding.estimation import get_actuals
+
+	out = {job: [] for job in jobs}
+	if not out:
+		return out
+	for row in frappe.get_all(
+		"Cost Table",
+		filters={"parent": ("in", list(out)), "parenttype": "Operations", "parentfield": "cost_table"},
+		fields=["name", "parent", "item", "item_name", "account", "cost", "rate", "paid_amount", "received_amount"],
+		order_by="idx asc",
+	):
+		out[row.pop("parent")].append(row)
+
+	actuals = get_actuals(list(out), {})
+	booked = {job: out[job] for job in out if job in actuals}
+	cost = billed_by_row("Purchase Invoice", booked) if booked else {}
+	income = billed_by_row("Sales Invoice", booked) if booked else {}
+	for job, rows in out.items():
+		for row in rows:
+			row.actual_cost = flt(cost.get(row.name), 2)
+			row.actual_income = flt(income.get(row.name), 2)
+		actual = actuals.get(job) or {}
+		other = {
+			"actual_cost": flt(flt(actual.get("expense")) - sum(r.actual_cost for r in rows), 2),
+			"actual_income": flt(flt(actual.get("income")) - sum(r.actual_income for r in rows), 2),
+		}
+		if any(other.values()):
+			label = _("Other, not in the estimate")
+			rows.append(frappe._dict(dict.fromkeys(REPORT_AMOUNTS, 0), item_name=label, account=label, **other))
+	return out
+
+
+def report_totals(rows):
+	return {field: flt(sum(flt(row.get(field)) for row in rows), 2) for field in REPORT_AMOUNTS}
+
+
+def with_profit(row):
+	"""A report row with its estimated and actual profit."""
+	if "cost" in row:
+		row["estimated_pnl"] = flt(row["rate"]) - flt(row["cost"])
+		row["pnl"] = flt(row["actual_income"]) - flt(row["actual_cost"])
+	return row

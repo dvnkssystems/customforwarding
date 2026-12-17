@@ -4,83 +4,29 @@
 from __future__ import unicode_literals
 import frappe
 from frappe import _
-from forwarding.report_totals import sum_numeric
-from frappe.utils import flt
+
+from forwarding.job_actuals import REPORT_AMOUNTS, report_rows, report_totals, with_profit
+
 
 def execute(filters=None):
-	columns, data = [], []
-	columns = get_columns()
-	row = {}
-	items = get_data(filters)
-	
-	for item in items:
-		cost_table_details_ = get_cost_table_details(item.operations)
-		cost_table_details = [dict(ct_dict_) for ct_dict_ in cost_table_details_]
-		if cost_table_details:
-			total = sum_numeric(cost_table_details)
-			item.update({
-							"item":'',
-							"account":"Total",
-							"cost":total.get('cost', 0),
-							"rate":total.get('rate', 0),
-							"paid_amount":total.get('paid_amount', 0),
-							'pending_amount': total.get('pending_amount', 0),
-							'received_amount': total.get('received_amount', 0),
-							'pending_amount_to_receive': total.get('pending_amount_to_receive', 0),
-							})
-			pnl = flt(total.get('received_amount', 0)) - flt(total.get('paid_amount', 0))
-			epnl = flt(total.get('rate', 0)) - flt(total.get('cost', 0))
-			item.update({'pnl':pnl,'epnl':epnl})
-		else:
-			item.update({
-							"item":'',
-							"account":"Total",
-							"cost":0.0,
-							"rate":0.0,
-							"paid_amount":0.0,
-							'pending_amount': 0.0,
-							'received_amount': 0.0,
-							'pending_amount_to_receive': 0.0,
-							})
-		item.update({"indent":0})
-		data.append(item)
-		
-		if cost_table_details:
-			for ct in cost_table_details:
-				row = {"indent":1}
-				row.update(ct)
-				row.update({"pnl":flt(flt(ct['received_amount']) - flt(ct['paid_amount'])),"epnl":flt(flt(ct['rate']) - flt(ct['cost']))})
-				data.append(row)
+	jobs = get_data(filters or {})
+	cost_rows = report_rows([job.operations for job in jobs])
 
-	# Once, after every job (A-41): inside the loop it appended a Total row per
-	# job, each summing the Total rows before it.
-	add_total(data)
+	data = []
+	total = dict.fromkeys(REPORT_AMOUNTS, 0)
+	for job in jobs:
+		rows = cost_rows[job.operations]
+		job.update(report_totals(rows), item="", account="Total")
+		for field in REPORT_AMOUNTS:
+			total[field] += job[field]
+		data.append(with_profit(dict(job, indent=0)))
+		data.extend(with_profit(dict(row, indent=1)) for row in rows)
 
-	return columns, data
+	if data:
+		label = _(frappe.bold("Total"))
+		data.append(with_profit(dict(total, date=label, customer=label)))
+	return get_columns(), data
 
-def add_total(data):
-	if not data:
-		return
-	else:
-		total_row = {
-			"customer": _(frappe.bold("Total"))
-		}
-		dated = [row for row in data if dict(row).get('date') is not None]
-		final_totals = sum_numeric(dated)
-		if any('cost' in dict(row) for row in dated):
-			total_row.update({
-						"date":_(frappe.bold("Total")),
-						"cost":final_totals.get('cost', 0),
-						"rate":final_totals.get('rate', 0),
-						"paid_amount":final_totals.get('paid_amount', 0),
-						'pending_amount': final_totals.get('pending_amount', 0),
-						'received_amount': final_totals.get('received_amount', 0),
-						'pending_amount_to_receive': final_totals.get('pending_amount_to_receive', 0),
-						})
-			pnl = flt(total_row['received_amount']) - flt(total_row['paid_amount'])
-			epnl = flt(total_row['rate']) - flt(total_row['cost'])
-			total_row.update({'pnl':pnl,'epnl':epnl})
-			data.append(total_row)
 
 def get_conditions(filters):
 	conditions = ""
@@ -124,15 +70,6 @@ def get_data(filters):
 		''' %conditions,filters,as_dict=1)
 	
 	return items
-
-def get_cost_table_details(operations):
-	return frappe.db.get_all("Cost Table",
-							filters={"parent":operations},
-							fields=['item','item_name','account','cost','rate','paid_amount',
-									'pending_amount',
-									'received_amount',
-									'pending_amount_to_receive'
-									])
 
 def get_columns():
 	columns = [
@@ -178,21 +115,21 @@ def get_columns():
 		},
 		{
 			'label': _("Estimated Profit/Loss"),
-			'fieldname': 'epnl',
+			'fieldname': 'estimated_pnl',
 			'fieldtype': 'Currency',
 			"options":"Currency",
 			'width': 160
 		},
 		{
 			'label': _("Actual Income" ),
-			'fieldname': 'received_amount',
+			'fieldname': 'actual_income',
 			'fieldtype': 'Currency',
 			"options":"Currency",
 			'width': 160
 		},				
 		{
 			'label': _("Actual Cost"),
-			'fieldname': 'paid_amount',
+			'fieldname': 'actual_cost',
 			'fieldtype': 'Currency',
 			"options":"Currency",
 			'width': 160

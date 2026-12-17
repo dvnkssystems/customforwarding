@@ -55,6 +55,31 @@ class TestOperationsSummary(JobCase):
 		self.assertEqual(execute({"operations": "_None"})[1], [])
 
 
+	def test_the_estimated_job_reports_show_the_same_figures(self):
+		from forwarding.forwarding.report.estimated_job_report_detailed import (
+			estimated_job_report_detailed as detailed,
+		)
+		from forwarding.forwarding.report.estimated_job_report_summary import (
+			estimated_job_report_summary as summary,
+		)
+
+		self.bill([(900, self.rows[0], None)], outstanding=1035)
+		self.post("Cost of Goods Sold", debit=900)
+		expected = [r for r in self.report() if r["indent"]]
+		for report in (detailed, summary):
+			columns, data = report.execute({"operations": self.job.name})
+			job, *rows, total = data
+			self.assertEqual(self.actual(rows), self.actual(expected))
+			field = {c["label"]: c["fieldname"] for c in columns}
+			shown = [
+				total[field[label]]
+				for label in ("Estimated Income", "Estimated Cost", "Estimated Profit/Loss", "Actual Income", "Actual Cost", "Actual Profit/Loss")
+			]
+			self.assertEqual(shown, [1800, 1100, 700, 0, 900, -900])
+			self.assertEqual(len(field), len(set(field.values())), "two columns read one field")
+			self.assertEqual((job["cost"], job["actual_cost"]), (1100, 900))
+
+
 # Only this module's own tests, not the ones of the case it builds on.
 for _name in [n for n in dir(JobCase) if n.startswith("test_")]:
 	setattr(TestOperationsSummary, _name, None)

@@ -212,20 +212,14 @@ class TestReportTotals(IntegrationTestCase):
 		self.assertEqual(frappe.db.get_value("Report", "Operations and Invoice Details", "add_total_row"), 1)
 
 	def test_estimated_summary_appends_one_total(self):
-		try:
-			import pandas  # noqa: F401
-		except ImportError:
-			self.skipTest("pandas is not installed on this bench")
-		from forwarding.forwarding.report.estimated_job_report_summary import estimated_job_report_summary as rpt
+		from forwarding.forwarding.report.estimated_job_report_summary import (
+			estimated_job_report_summary as rpt,
+		)
 
 		jobs = [frappe._dict(operations="J1", date="2026-10-01"), frappe._dict(operations="J2", date="2026-10-02")]
-		cost = {
-			"J1": [{"item": "A", "account": "X", "cost": 10, "rate": 15, "paid_amount": 0, "pending_amount": 10, "received_amount": 0, "pending_amount_to_receive": 15}],
-			"J2": [{"item": "B", "account": "X", "cost": 20, "rate": 30, "paid_amount": 0, "pending_amount": 20, "received_amount": 0, "pending_amount_to_receive": 30}],
-		}
-		with patch.object(rpt, "get_data", return_value=jobs), patch.object(
-			rpt, "get_cost_table_details", side_effect=lambda job: cost[job]
-		):
+		row = dict(paid_amount=0, received_amount=0, actual_cost=0, actual_income=0)
+		rows = {"J1": [dict(row, item="A", cost=10, rate=15)], "J2": [dict(row, item="B", cost=20, rate=30)]}
+		with patch.object(rpt, "get_data", return_value=jobs), patch.object(rpt, "report_rows", return_value=rows):
 			_columns, data = rpt.execute({})
 		totals = [r for r in data if "Total" in str(r.get("customer") or "")]
 		self.assertEqual(len(totals), 1)
