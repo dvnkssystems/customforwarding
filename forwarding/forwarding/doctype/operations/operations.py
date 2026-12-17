@@ -66,6 +66,12 @@ HOME_SIDE = {
 	"Export": ("loading_country", "port_of_loading"),
 }
 
+# Each port of a job and the country it fills.
+PORT_COUNTRY = (
+	("port_of_loading", "loading_country"),
+	("port_of_destination", "destination_country"),
+)
+
 # A job's Cargo Details field and the Container Details field it adds up.
 CONTAINER_CARGO = (
 	("packages", "packages"),
@@ -347,6 +353,7 @@ class Operations(Document):
 		# ports, carrier, estimate items.
 		job_rules.validate(self)
 		apply_services(self)
+		self.set_port_countries()
 		self.set_home_side()
 		self.validate_ports()
 		self.calculate_package_totals()
@@ -542,6 +549,18 @@ class Operations(Document):
 	def set_operation_id(self):
 		"""Operation ID is the job number, not something typed in."""
 		self.operation_id = self.name
+
+	def set_port_countries(self):
+		"""A port changed on a saved job brings its own country (H7). The
+		fields' fetch only fills an empty country, so Jeddah to Jebel Ali left
+		Loading Country on Saudi Arabia. A country changed in the same save is
+		kept: cargo can go on from its port to another country."""
+		if self.is_new():
+			return
+		for port_field, country_field in PORT_COUNTRY:
+			port = self.get(port_field)
+			if port and self.has_value_changed(port_field) and not self.has_value_changed(country_field):
+				self.set(country_field, frappe.db.get_value("Port", port, "country"))
 
 	def set_home_side(self):
 		"""Import: Destination Country is Saudi Arabia and the Port of Discharge
