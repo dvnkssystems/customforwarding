@@ -6,6 +6,8 @@ import frappe
 from frappe import _
 from frappe.rate_limiter import rate_limit
 
+from forwarding.visitor_ip import use_visitor_ip
+
 
 def seed_demo():
 	"""Idempotent demo data for walkthrough screenshots. Not whitelisted."""
@@ -187,6 +189,7 @@ JOB_REQUEST_MAX_TEXT = 2000
 
 
 @frappe.whitelist(allow_guest=True, methods=["POST"])
+@use_visitor_ip
 @rate_limit(limit=10, seconds=60 * 60)
 def submit_job_request(payload):
 	"""Guest endpoint backing the public Freight Job Request form.
