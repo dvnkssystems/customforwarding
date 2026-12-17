@@ -90,6 +90,7 @@
    "fieldname": "freight_job",
    "fieldtype": "Link",
    "label": "Freight Job",
+   "link_filters": "[[\"Operations\",\"docstatus\",\"!=\",2]]",
    "options": "Operations"
   },
   {
@@ -219,7 +220,7 @@
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-06-15 00:00:00.000000",
+ "modified": "2026-12-17 16:00:00.000000",
  "modified_by": "Administrator",
  "module": "Forwarding",
  "name": "Freight Voucher",

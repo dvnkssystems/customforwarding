@@ -11,6 +11,11 @@ class FreightVoucher(Document):
 	PAY = ("BPV", "CPV")
 	JOURNAL = ("N", "TV", "IV")
 
+	def validate(self):
+		# The picker leaves cancelled jobs out; this covers every other way in.
+		if self.freight_job and frappe.db.get_value("Operations", self.freight_job, "docstatus") == 2:
+			frappe.throw(frappe._("Job {0} is cancelled. Choose another job.").format(frappe.bold(self.freight_job)))
+
 	def before_save(self):
 		# flt: before_save runs ahead of Frappe's own numeric casting, so a client
 		# that sends a default as text ("1") would make this Python string

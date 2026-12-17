@@ -199,17 +199,19 @@ def submit_job_request(payload):
 	"""
 	from frappe.utils import cint, cstr, flt, validate_email_address
 
+	from forwarding.job_request import MODES, without_field_lines
+
 	data = frappe.parse_json(payload) if isinstance(payload, str) else payload
 	if data and not isinstance(data, dict):
 		frappe.throw(_("Invalid request."))
-	allowed = {"partner_company", "partner_contact", "partner_email", "job_type",
-		"awb_bl_no", "activity_code", "origin", "destination", "weight", "pieces",
+	allowed = {"partner_company", "partner_contact", "partner_email", "partner_phone", "job_type",
+		"mode_of_shipment", "awb_bl_no", "activity_code", "origin", "destination", "weight", "volume", "pieces",
 		"cargo_description", "special_instructions"}
 	doc = frappe.new_doc("Freight Job Request")
 	for k, v in (data or {}).items():
 		if k not in allowed or v in (None, ""):
 			continue
-		if k == "weight":
+		if k in ("weight", "volume"):
 			v = flt(v)
 		elif k == "pieces":
 			v = cint(v)
@@ -220,7 +222,10 @@ def submit_job_request(payload):
 			email = validate_email_address(v, throw=True)
 			if email != v:
 				frappe.throw(_("Please enter a single valid email address."), frappe.InvalidEmailAddressError)
+		if k == "mode_of_shipment" and v not in MODES:
+			continue
 		doc.set(k, v)
+	doc.special_instructions = without_field_lines(doc)
 	doc.status = "Pending"
 	doc.insert(ignore_permissions=True)
 	frappe.db.commit()
