@@ -3,11 +3,11 @@
 
 Sales Invoices are rows written with db_insert and never submitted: a test
 site may hold live ZATCA settings. Bills and supplier payments do not go to
-ZATCA, so one test runs them for real. Everything is rolled back."""
+ZATCA, so the payment tests run them for real. Everything is rolled back."""
 
 import frappe
 from frappe.tests import IntegrationTestCase
-from frappe.utils import nowdate
+from frappe.utils import flt, nowdate
 
 from forwarding import job_actuals
 from forwarding.tests.test_job_360 import make
@@ -24,18 +24,23 @@ class TestJobActuals(IntegrationTestCase):
 			item = frappe.copy_doc(like)
 			item.item_code = item.item_name = f"_T-H14-{frappe.generate_hash(length=6)}"
 			self.items.append(item.insert(ignore_permissions=True).name)
-		self.job = make()
-		for item, cost, rate in ((self.items[0], 1000, 1500), (self.items[1], 100, 300)):
-			self.job.append("cost_table", {"item_name": item, "cost": cost, "rate": rate})
-		self.job.save(ignore_permissions=True)
-		self.job.submit()
-		self.rows = [r.name for r in self.job.cost_table]
-		# Which items suit a job is another rule's test.
-		for row, item in zip(self.rows, self.items, strict=True):
-			frappe.db.set_value("Cost Table", row, "item", item)
+		self.job, self.rows = self.new_job()
 
-	def figures(self, *fields):
-		return [tuple(frappe.db.get_value("Cost Table", r, fields or ["paid_amount", "pending_amount"])) for r in self.rows]
+	def new_job(self):
+		job = make()
+		for item, cost, rate in ((self.items[0], 1000, 1500), (self.items[1], 100, 300)):
+			job.append("cost_table", {"item_name": item, "cost": cost, "rate": rate})
+		job.save(ignore_permissions=True)
+		job.submit()
+		rows = [r.name for r in job.cost_table]
+		# Which items suit a job is another rule's test.
+		for row, item in zip(rows, self.items, strict=True):
+			frappe.db.set_value("Cost Table", row, "item", item)
+		return job, rows
+
+	def figures(self, *fields, rows=None):
+		fields = fields or ["paid_amount", "pending_amount"]
+		return [tuple(frappe.db.get_value("Cost Table", r, fields)) for r in rows or self.rows]
 
 	def invoice(self, doctype, lines, outstanding=0, docstatus=1, vat=1.15, **values):
 		"""lines: [(net amount, cost row or None, item)]"""
@@ -123,6 +128,26 @@ class TestJobActuals(IntegrationTestCase):
 		self.assertFalse(project(mine[0], other))
 		self.assertFalse(project())
 		self.assertEqual(project(mine[0], project="Chosen"), "Chosen")
+		# ERPNext fills in the first bill's job; another job's bill clears it,
+		# and one left from an earlier bill gives way to the bill's own.
+		second = self.new_job()[0].name
+		theirs = self.bill([(1, None, None)], project=second)
+		no_job = self.bill([(1, None, None)])
+		self.assertFalse(project(mine[0], theirs, project=self.job.name))
+		self.assertFalse(project(mine[0], no_job, project=self.job.name))
+		self.assertEqual(project(theirs, project=self.job.name), second)
+		# Nothing names a job: the one the user picked stays.
+		self.assertEqual(project(no_job, project=self.job.name), self.job.name)
+		self.assertEqual(project(project=self.job.name), self.job.name)
+
+	def test_a_reference_of_unknown_job_is_not_guessed(self):
+		pe = frappe.new_doc("Payment Entry")
+		pe.project = self.job.name
+		bill = self.bill([(1, None, None)], project=self.job.name)
+		pe.append("references", {"reference_doctype": "Purchase Invoice", "reference_name": bill})
+		pe.append("references", {"reference_doctype": "Journal Entry", "reference_name": "_T-JE"})
+		job_actuals.payment_project(pe)
+		self.assertFalse(pe.project)
 
 	def test_duplicated_job_starts_unpaid(self):
 		self.bill([(900, self.rows[0], None)])
@@ -132,18 +157,23 @@ class TestJobActuals(IntegrationTestCase):
 		job_actuals.reset_copied(copy)
 		self.assertEqual((copy.cost_table[0].paid_amount, copy.cost_table[0].pending_amount), (0, 1000))
 
-	def real_bill(self):
+	def real_bill(self, job=None, share=1, currency="SAR", rate=1):
 		from forwarding.forwarding.doctype.operations.operations import make_purchase_invoice
 
-		pi = make_purchase_invoice(self.job.name)
+		job = job or self.job
+		pi = make_purchase_invoice(job.name)
 		# Not one of this test's own rows, which name no supplier.
-		real = {"docstatus": 1, "currency": "SAR", "company": self.job.company, "supplier": ("is", "set")}
+		real = {"docstatus": 1, "currency": currency, "company": job.company, "supplier": ("is", "set")}
 		name = frappe.get_all("Purchase Invoice", real, pluck="name", limit=1)
+		if not name:
+			self.skipTest(f"no submitted {currency} bill to copy the supplier from")
 		like = frappe.get_doc("Purchase Invoice", name[0])
-		pi.update({f: like.get(f) for f in ("supplier", "credit_to", "cost_center", "currency", "conversion_rate")})
+		pi.update({f: like.get(f) for f in ("supplier", "credit_to", "cost_center", "currency")})
+		pi.update({"conversion_rate": rate, "plc_conversion_rate": 1})
 		pi.update({"bill_no": frappe.generate_hash(length=8), "bill_date": nowdate(), "due_date": nowdate()})
 		for row in pi.items:
 			row.cost_center = like.cost_center
+			row.rate = row.rate * share / rate
 		pi.insert(ignore_permissions=True)
 		pi.submit()
 		return pi
@@ -197,3 +227,131 @@ class TestJobActuals(IntegrationTestCase):
 		undo.insert(ignore_permissions=True)
 		undo.submit()
 		self.assertEqual(self.paid(), [0, 0])
+
+	def pay(self, *bills, amounts=None):
+		"""One real payment for the bills, from the first as the app does it."""
+		pe = self.real_payment(bills[0])
+		pe.set("references", [])
+		amounts = amounts or [pi.outstanding_amount for pi in bills]
+		for pi, amount in zip(bills, amounts, strict=True):
+			row = {"reference_doctype": "Purchase Invoice", "reference_name": pi.name}
+			pe.append("references", {**row, "allocated_amount": amount})
+		pe.paid_amount = pe.received_amount = sum(amounts)
+		pe.insert(ignore_permissions=True)
+		pe.submit()
+		return pe
+
+	def test_part_payments_then_one_cancelled(self):
+		pi = self.real_bill()
+		self.assertGreater(pi.grand_total, 1100, "the bill carries VAT")
+		half = pi.grand_total / 2
+		first = self.pay(pi, amounts=[half])
+		self.assertEqual(self.figures(), [(500, 500), (50, 50)])
+		self.pay(pi, amounts=[half])
+		self.assertEqual(self.figures(), [(1000, 0), (100, 0)])
+		first.reload()
+		first.cancel()
+		self.assertEqual(self.figures(), [(500, 500), (50, 50)])
+
+	def test_two_bills_of_one_job(self):
+		one, two = self.real_bill(share=0.6), self.real_bill(share=0.4)
+		self.pay(one)
+		self.assertEqual(self.figures(), [(600, 400), (60, 40)])
+		pe = self.pay(two)
+		self.assertEqual(self.figures(), [(1000, 0), (100, 0)])
+		self.assertEqual(pe.project, self.job.name)
+		# A bill cancelled with its payment still there leaves the other's figure.
+		pe.reload()
+		pe.cancel()
+		two.reload()
+		two.cancel()
+		self.assertEqual(self.figures(), [(600, 400), (60, 40)])
+
+	def test_one_payment_for_two_jobs(self):
+		from forwarding.api import job_360
+
+		other, other_rows = self.new_job()
+		mine, theirs = self.real_bill(), self.real_bill(other)
+		pe = self.pay(mine, theirs, amounts=[mine.grand_total, theirs.grand_total / 4])
+		self.assertFalse(pe.project)
+		self.assertFalse(frappe.get_all("GL Entry", {"voucher_no": pe.name, "project": ("is", "set")}))
+		self.assertEqual(self.figures(), [(1000, 0), (100, 0)])
+		self.assertEqual(self.figures(rows=other_rows), [(250, 750), (25, 75)])
+		# Both jobs list it, each with its own share.
+		for job, pi, amount in ((self.job, mine, mine.grand_total), (other, theirs, theirs.grand_total / 4)):
+			rows = job_360.get(job.name)["invoices"]["payments"]
+			self.assertEqual([(r["name"], r["against_invoice"]) for r in rows], [(pe.name, pi.name)])
+			self.assertAlmostEqual(rows[0]["allocated_amount"], amount, 2)
+		pe.reload()
+		pe.cancel()
+		self.assertEqual(self.figures() + self.figures(rows=other_rows), [(0, 1000), (0, 100)] * 2)
+		self.assertEqual(job_360.get(self.job.name)["invoices"]["payments"], [])
+
+	def test_bill_settled_by_journal_entry(self):
+		pi = self.real_bill()
+		bank = self.real_payment(pi).paid_from
+		je = frappe.new_doc("Journal Entry")
+		je.update({"company": pi.company, "posting_date": nowdate(), "cheque_no": "T", "cheque_date": nowdate()})
+		party = {"party_type": "Supplier", "party": pi.supplier, "account": pi.credit_to}
+		against = {"reference_type": "Purchase Invoice", "reference_name": pi.name}
+		amount = pi.grand_total / 2
+		center = {"cost_center": pi.cost_center, "branch": pi.get("branch")}
+		je.append("accounts", {**party, **against, **center, "debit_in_account_currency": amount})
+		je.append("accounts", {"account": bank, **center, "credit_in_account_currency": amount})
+		je.insert(ignore_permissions=True)
+		je.submit()
+		self.assertEqual(self.paid(), [500, 50])
+		je.cancel()
+		self.assertEqual(self.paid(), [0, 0])
+
+	def test_usd_bill_paid_in_part(self):
+		"""Shown in company currency at the bill's own rate, whatever the
+		payment's rate: the difference is an exchange gain or loss, not cost."""
+		pi = self.real_bill(currency="USD", rate=3.75)
+		pe = self.real_payment(pi)
+		pe.paid_to_account_currency = frappe.get_cached_value("Account", pi.credit_to, "account_currency")
+		self.assertEqual(pe.paid_to_account_currency, "USD")
+		half = flt(pi.grand_total / 2, 2)
+		pe.references[0].allocated_amount = half
+		pe.update({"received_amount": half, "target_exchange_rate": 3.8, "source_exchange_rate": 1})
+		pe.paid_amount = flt(half * 3.8, 2)
+		pe.insert(ignore_permissions=True)
+		pe.submit()
+		for (paid, _open), want in zip(self.figures(), (500, 50), strict=True):
+			self.assertAlmostEqual(paid, want, 1)
+
+	def open_form(self):
+		"""The job as a browser holds it."""
+		doc = frappe.get_doc("Operations", self.job.name)
+		return frappe.get_doc(frappe.parse_json(frappe.as_json(doc.as_dict())))
+
+	def test_submitted_job_open_before_the_payment_still_saves(self):
+		pi = self.real_bill()
+		form = self.open_form()
+		self.pay(pi)
+		form.save(ignore_permissions=True)
+		self.assertEqual(self.figures(), [(1000, 0), (100, 0)])
+
+	def test_draft_job_open_before_the_payment_keeps_paid(self):
+		# Imported jobs are drafts with submitted bills.
+		pi = self.real_bill()
+		frappe.db.set_value("Operations", self.job.name, "docstatus", 0)
+		frappe.db.set_value("Cost Table", {"parent": self.job.name}, "docstatus", 0)
+		form = self.open_form()
+		self.pay(pi)
+		form.cost_table[0].cost = 1200
+		form.save(ignore_permissions=True)
+		self.assertEqual(self.figures(), [(1000, 200), (100, 0)])
+
+	def test_draft_job_open_before_the_bill_is_cancelled(self):
+		pi = self.real_bill()
+		pe = self.pay(pi)
+		frappe.db.set_value("Operations", self.job.name, "docstatus", 0)
+		frappe.db.set_value("Cost Table", {"parent": self.job.name}, "docstatus", 0)
+		form = self.open_form()
+		self.assertEqual(form.cost_table[0].paid_amount, 1000)
+		for doc in (pe, pi):
+			doc.reload()
+			doc.cancel()
+		form.save(ignore_permissions=True)
+		self.assertEqual(self.figures(), [(0, 1000), (0, 100)])

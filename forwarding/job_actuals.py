@@ -64,6 +64,34 @@ def reset_copied(doc, method=None):
 				row.update({settled_field: 0, open_field: flt(row.get(estimate_field))})
 
 
+def keep_current(doc, method=None):
+	"""Operations validate / before_update_after_submit: a payment updates the
+	cost rows without changing the job's modified time, so a job form opened
+	before it still saves. Its old figures must not go back over the new ones
+	(a draft), nor be refused as a change after submit (a submitted job).
+
+	A draft's rows and estimate may have changed, so with submitted invoices
+	its figures are worked out again. Otherwise they are read as stored."""
+	rows = doc.get("cost_table") or []
+	if not rows or doc.is_new():
+		return
+	fields = [f for settled, still_open, _estimate in FIELDS.values() for f in (settled, still_open)]
+	stored = {
+		r.name: r for r in frappe.get_all("Cost Table", filters={"parent": doc.name}, fields=["name", *fields])
+	}
+	for doctype, (settled_field, open_field, _estimate) in FIELDS.items():
+		if method != "before_update_after_submit" and frappe.db.exists(
+			doctype, {"operations": doc.name, "docstatus": 1}
+		):
+			for row, values in _figures(doctype, doc.name, rows):
+				row.update(values)
+			continue
+		for row in rows:
+			was = stored.get(row.name)
+			if was and flt(row.get(settled_field)) != flt(was[settled_field]):
+				row.update({settled_field: was[settled_field], open_field: was[open_field]})
+
+
 def _update_invoices(settled):
 	for doctype, names in settled.items():
 		filters = {"name": ("in", names), "operations": ("is", "set")}
@@ -72,15 +100,36 @@ def _update_invoices(settled):
 
 
 def payment_project(doc, method=None):
-	"""before_validate: a payment for one job's invoices carries its Project,
-	so the job lists it. One left empty only."""
-	if doc.get("project") or not doc.meta.has_field("project"):
+	"""before_validate: a payment for one job's bills carries that job's
+	Project, so the job lists it. One for several jobs' bills, or with a
+	reference whose job is not known, carries no job's Project: ERPNext fills in
+	the first bill's, which stayed when another job's bill was added.
+
+	A Project that is not a job's is the user's and is kept, and so is a job
+	picked on a payment whose references name no job."""
+	if not doc.meta.has_field("project"):
 		return
+	projects = _reference_projects(doc)
+	if not any(projects):
+		return
+	if doc.get("project") and not frappe.db.exists("Operations", doc.project):
+		return
+	doc.project = projects.pop() if len(projects) == 1 else None
+
+
+def _reference_projects(doc):
+	"""The Project of each document the payment settles; None for one without."""
+	names = {}
+	for ref in doc.get("references") or []:
+		if ref.reference_doctype and ref.reference_name:
+			names.setdefault(ref.reference_doctype, set()).add(ref.reference_name)
 	projects = set()
-	for doctype, names in _settled(doc).items():
-		projects.update(frappe.get_all(doctype, filters={"name": ("in", names)}, pluck="project"))
-	if len(projects) == 1:
-		doc.project = projects.pop()
+	for doctype, found in names.items():
+		if frappe.get_meta(doctype).has_field("project"):
+			projects.update(frappe.get_all(doctype, filters={"name": ("in", found)}, pluck="project"))
+		else:
+			projects.add(None)
+	return {project or None for project in projects}
 
 
 def _settled(doc):
@@ -103,6 +152,8 @@ def _settled(doc):
 def update(doctype, *jobs):
 	settled_field, open_field, estimate_field = FIELDS[doctype]
 	for job in {j for j in jobs if j}:
+		# Its invoices and payments changed, whether or not it has cost rows.
+		clear_job_cache(job)
 		rows = frappe.get_all(
 			"Cost Table",
 			filters={"parent": job, "parenttype": "Operations", "parentfield": "cost_table"},
@@ -111,13 +162,20 @@ def update(doctype, *jobs):
 		)
 		if not rows:
 			continue
-		settled = settled_by_row(doctype, job, rows)
-		for row in rows:
-			amount = flt(settled.get(row.name), 2)
-			values = {settled_field: amount, open_field: flt(flt(row[estimate_field]) - amount, 2)}
+		for row, values in _figures(doctype, job, rows):
 			if any(flt(row[f], 2) != v for f, v in values.items()):
 				frappe.db.set_value("Cost Table", row.name, values, update_modified=False)
-		clear_job_cache(job)
+
+
+def _figures(doctype, job, rows):
+	"""[(cost row, {settled field: amount, open field: amount})]"""
+	settled_field, open_field, estimate_field = FIELDS[doctype]
+	settled = settled_by_row(doctype, job, rows)
+	out = []
+	for row in rows:
+		amount = flt(settled.get(row.name), 2)
+		out.append((row, {settled_field: amount, open_field: flt(flt(row.get(estimate_field)) - amount, 2)}))
+	return out
 
 
 def settled_by_row(doctype, job, rows):
