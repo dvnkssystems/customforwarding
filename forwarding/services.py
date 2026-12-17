@@ -344,12 +344,15 @@ def set_scope_flags(job, names):
 
 def validate_linked_records(job, had_scopes=False):
 	"""A scope cannot be removed while a live record does work it covered:
-	a Custom Clearance, Transportation or Freight not cancelled whose service
+	a Custom Clearance, Transportation or Freight not cancelled (nor with
+	status Cancelled, H10) whose service
 	type the remaining scopes leave out.
 
 	No scope at all means "unrestricted" for a job that never had one, but
 	removing a job's last scope covers nothing (A-01: 07048 dropped its only
 	scope while CJIS2607048 was live, and saved)."""
+	from forwarding.api.service_status import live_services
+
 	remaining = job_scopes(job)
 	allowed = allowed_service_types(remaining)
 	if allowed is None and had_scopes and not remaining:
@@ -360,9 +363,7 @@ def validate_linked_records(job, had_scopes=False):
 	for doctype, service_type in RECORD_SERVICE_TYPE.items():
 		if service_type in allowed:
 			continue
-		for name in frappe.get_all(
-			doctype, filters={"operations": job.name, "docstatus": ["<", 2]}, pluck="name", order_by="name"
-		):
+		for name in live_services(doctype, job.name):
 			problems.append(
 				_("{0} {1} is {2}, which the remaining Scopes of Work do not include.").format(
 					_(doctype), frappe.bold(name), frappe.bold(_(service_type))

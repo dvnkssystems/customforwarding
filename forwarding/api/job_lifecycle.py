@@ -5,12 +5,18 @@
 The job page's More menu calls these instead of frappe.client.cancel /
 delete_doc, so the rules about what is linked to the job live in one place:
 
-cancel_job   A submitted job is cancelled only when nothing submitted hangs
-             off it: no submitted Sales or Purchase Invoice, no submitted
-             payment against them, no Transportation or Custom Clearance
-             (those are never submitted, so any that is not deleted counts).
-             Draft invoices and payments linked to the job are deleted with
-             the cancel, once the caller confirms it (`delete_drafts`).
+cancel_job   A submitted job is cancelled only once the user has dealt with
+             what is linked to it (H10). Nothing linked is cancelled or
+             deleted for them. It waits for:
+             - submitted invoices, payments, vouchers, waybills and sales
+               orders: cancel each one;
+             - draft invoices, payments and vouchers: a draft has no Cancel
+               in ERPNext, so the user deletes it, or submits and then
+               cancels it;
+             - a Transportation or Custom Clearance (never submitted) whose
+               status is not Cancelled: Cancel Service on it.
+             The job's own before_cancel asks the same (refuse_if_linked), so
+             the desk and the bulk actions are held to it too.
 delete_job   A draft or cancelled job is deleted only when no invoice,
              payment, Transportation or Custom Clearance (draft or submitted)
              still points at it.
@@ -27,38 +33,53 @@ import frappe
 from frappe import _
 from frappe.utils import cint
 
+from forwarding.api.service_status import FLOWS, is_cancelled
+
 JOB = "Operations"
 ON_HOLD = "On Hold"
 INVOICES = ("Sales Invoice", "Purchase Invoice")
 # Linked by `operations`, and not submittable: one that exists is a live record.
 SERVICES = ("Transportation", "Custom Clearance")
+# Other submittable records that name the job: {DocType: link field}. A site
+# without the DocType or the field skips it.
+OTHERS = {"Freight Voucher": "freight_job", "Sales Order": "operations", "Freight Waybill": "freight_job"}
+# A draft of these holds up the cancel too: it is money someone meant to book.
+FINANCIAL = ("Payment Entry", "Freight Voucher", *INVOICES)
 
 
 def linked_records(job):
-	"""Every record linked to the job that is not cancelled, in the order a
-	user would deal with them (payments, invoices, services):
+	"""Every record linked to the job whose document is not cancelled, in the
+	order a user would deal with them (payments, invoices, other documents,
+	services):
 
-	[{"doctype", "name", "docstatus"}]"""
-	invoices = {
-		dt: frappe.get_all(
-			dt,
-			filters={"operations": job, "docstatus": ["<", 2]},
-			fields=["name", "docstatus"],
-			order_by="creation asc",
-		)
-		for dt in INVOICES
-	}
+	[{"doctype", "name", "docstatus"}], a service with its "status" too.
+
+	Not limited to what the user may read: a record they cannot see still
+	holds the job, and they need its name to ask someone who can."""
+	invoices = {dt: _linked(dt, "operations", job) for dt in INVOICES}
 	out = [dict(r, doctype="Payment Entry") for r in _payments(job, invoices)]
 	for dt in INVOICES:
 		out.extend(dict(r, doctype=dt) for r in invoices[dt])
+	for dt, field in OTHERS.items():
+		if frappe.db.exists("DocType", dt) and frappe.get_meta(dt).has_field(field):
+			out.extend(dict(r, doctype=dt) for r in _linked(dt, field, job))
+	rows = [{"doctype": r["doctype"], "name": r["name"], "docstatus": cint(r["docstatus"])} for r in out]
 	for dt in SERVICES:
-		out.extend(
-			dict(r, doctype=dt, docstatus=0)
-			for r in frappe.get_all(
-				dt, filters={"operations": job, "docstatus": ["<", 2]}, fields=["name"], order_by="creation asc"
-			)
+		field = FLOWS[dt]["field"]
+		rows.extend(
+			{"doctype": dt, "name": r.name, "docstatus": 0, "status": r.get(field) or FLOWS[dt]["steps"][0]}
+			for r in _linked(dt, "operations", job, field)
 		)
-	return [{"doctype": r["doctype"], "name": r["name"], "docstatus": cint(r["docstatus"])} for r in out]
+	return rows
+
+
+def _linked(doctype, field, job, *extra):
+	return frappe.get_all(
+		doctype,
+		filters={field: job, "docstatus": ["<", 2]},
+		fields=["name", "docstatus", *extra],
+		order_by="creation asc",
+	)
 
 
 def _payments(job, invoices):
@@ -91,14 +112,47 @@ def _payments(job, invoices):
 
 
 def cancel_blockers(links):
-	"""What has to be cancelled (or deleted) before the job can be: submitted
-	invoices and payments, and any Transportation or Custom Clearance."""
-	return [r for r in links if r["docstatus"] == 1 or r["doctype"] in SERVICES]
+	"""What the user has to deal with before the job can be cancelled, each
+	row with the `action` it needs:
+
+	cancel           submitted: cancel it
+	draft            a draft invoice, payment or voucher: no Cancel in ERPNext,
+	                 so delete it, or submit and then cancel it
+	cancel_service   a Transportation / Custom Clearance: Cancel Service
+
+	A draft waybill or sales order books nothing and does not hold the job."""
+	blockers = []
+	for row in links:
+		if row["doctype"] in SERVICES:
+			field = FLOWS[row["doctype"]]["field"]
+			if not is_cancelled({"doctype": row["doctype"], field: row["status"]}):
+				blockers.append(dict(row, action="cancel_service"))
+		elif row["docstatus"] == 1:
+			blockers.append(dict(row, action="cancel"))
+		elif row["doctype"] in FINANCIAL:
+			blockers.append(dict(row, action="draft"))
+	return blockers
 
 
-def cancel_drafts(links):
-	"""Draft invoices and payments, deleted together with the job's cancel."""
-	return [r for r in links if r["docstatus"] == 0 and r["doctype"] not in SERVICES]
+def refuse_if_linked(job):
+	"""Throw, listing them by what to do, while records linked to the job
+	still have to be handled."""
+	blockers = cancel_blockers(linked_records(job))
+	if not blockers:
+		return
+	wording = {
+		"cancel": _("Cancel these first: {0}."),
+		"draft": _(
+			"These are drafts, which cannot be cancelled. Delete each one yourself, or submit and then cancel it: {0}."
+		),
+		"cancel_service": _("Use Cancel Service on these: {0}."),
+	}
+	lines = [_("Job {0} has linked records to deal with before it can be cancelled.").format(frappe.bold(job))]
+	for action, text in wording.items():
+		rows = [r for r in blockers if r["action"] == action]
+		if rows:
+			lines.append(text.format(_list(rows)))
+	frappe.throw("<br>".join(lines), title=_("Linked records"))
 
 
 def _list(rows):
@@ -110,55 +164,45 @@ def _list(rows):
 def check(job):
 	"""What cancelling or deleting the job would run into, for the page's
 	confirmation: {docstatus, links, cancel: {blockers, drafts},
-	delete: {blockers}, amended_to}."""
+	delete: {blockers}, amended_to}. `drafts` is the blockers that are drafts
+	(H10: they used to be deleted with the cancel)."""
 	doc = frappe.get_doc(JOB, job)
 	doc.check_permission("read")
 	links = linked_records(job)
+	blockers = cancel_blockers(links)
 	return {
 		"docstatus": doc.docstatus,
 		"links": links,
-		"cancel": {"blockers": cancel_blockers(links), "drafts": cancel_drafts(links)},
+		"cancel": {"blockers": blockers, "drafts": [r for r in blockers if r["action"] == "draft"]},
 		"delete": {"blockers": links},
 		"amended_to": _amended_to(job),
 	}
 
 
 @frappe.whitelist(methods=["POST"])
-def cancel_job(job, delete_drafts=0):
-	"""Cancel a submitted job. Refused while anything submitted is linked;
-	draft invoices / payments linked to it are deleted first, but only with
-	delete_drafts set (the user confirmed the list)."""
-	doc = frappe.get_doc(JOB, job)
+def cancel_job(job):
+	"""Cancel a submitted job, once everything linked to it has been handled
+	(Operations.before_cancel refuses it otherwise). Nothing linked is changed.
+
+	An older page may still send `delete_drafts`; Frappe drops an argument the
+	method does not take, so it deletes nothing."""
+	_see_latest()
+	# Locked, so no invoice or service can be added while the links are read
+	# (forwarding.invoice_guard takes the same lock).
+	doc = frappe.get_doc(JOB, job, for_update=True)
 	doc.check_permission("cancel")
 	if doc.docstatus != 1:
 		frappe.throw(_("Only a submitted job can be cancelled."), title=_("Cannot cancel"))
-
-	links = linked_records(job)
-	blockers = cancel_blockers(links)
-	if blockers:
-		frappe.throw(
-			(
-				_("Cancel {0} first. It is linked to job {1}.")
-				if len(blockers) == 1
-				else _("Cancel {0} first. They are linked to job {1}.")
-			).format(_list(blockers), frappe.bold(job)),
-			title=_("Linked records"),
-		)
-
-	drafts = cancel_drafts(links)
-	if drafts and not cint(delete_drafts):
-		frappe.throw(
-			_("Draft {0} linked to job {1}. Confirm to delete them and cancel the job.").format(
-				_list(drafts), frappe.bold(job)
-			),
-			title=_("Draft records linked"),
-		)
-
-	for r in drafts:
-		frappe.delete_doc(r["doctype"], r["name"])
-	doc.reload()
 	doc.cancel()
-	return {"name": job, "docstatus": doc.docstatus, "deleted": drafts}
+	return {"name": job, "docstatus": doc.docstatus}
+
+
+def _see_latest():
+	"""Start the transaction afresh if it has written nothing yet. Under
+	REPEATABLE READ its reads are fixed at the first one, so a record
+	committed while this request waited for the job's lock would be missed."""
+	if not frappe.db.transaction_writes:
+		frappe.db.rollback()
 
 
 @frappe.whitelist(methods=["POST"])
@@ -173,7 +217,7 @@ def delete_job(job):
 	links = linked_records(job)
 	if links:
 		frappe.throw(
-			_("Job {0} cannot be deleted while these are linked to it: {1}. Delete or cancel them first.").format(
+			_("Job {0} cannot be deleted while these are linked to it: {1}. Delete them first (cancel a submitted one before that).").format(
 				frappe.bold(job), _list(links)
 			),
 			title=_("Linked records"),

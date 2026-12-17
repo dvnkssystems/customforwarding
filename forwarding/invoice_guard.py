@@ -8,6 +8,14 @@ bills a job that no longer stands. Wired up as a validate doc_event on both
 invoice DocTypes, so it holds for every path that saves one -- the desk, the
 Vue app, frappe.client and the make_* mappers -- and on submit too, since
 submit runs validate.
+
+A Transportation or Custom Clearance may be opened on a draft job, but not on
+a cancelled one (H10).
+
+A record newly linked to a job reads the job's docstatus with a row lock, held
+until it commits. Cancelling the job takes the same lock, so the two cannot
+cross: either the cancel waits and then finds the record, or the record waits
+and then finds the job cancelled.
 """
 
 import frappe
@@ -31,11 +39,20 @@ def job_not_submitted_message(job, doctype, docstatus):
 	)
 
 
-def assert_job_submitted(job, doctype):
+def newly_linked(doc):
+	"""Whether this save links the record to its job: a new record, or one
+	moved to another job. One already linked is found by the job's cancel."""
+	if not doc.get("operations"):
+		return False
+	before = doc.get_doc_before_save()
+	return doc.is_new() or not before or before.get("operations") != doc.operations
+
+
+def assert_job_submitted(job, doctype, lock=False):
 	"""Throw unless `job` is a submitted Operations job."""
 	if not job:
 		return
-	docstatus = frappe.db.get_value("Operations", job, "docstatus")
+	docstatus = frappe.db.get_value("Operations", job, "docstatus", for_update=lock)
 	if docstatus is None or cint(docstatus) == 1:
 		# A job that does not exist is the Link validation's to report.
 		return
@@ -46,4 +63,16 @@ def validate(doc, method=None):
 	"""validate on Sales Invoice / Purchase Invoice."""
 	if _skip() or doc.doctype not in INVOICE_DOCTYPES:
 		return
-	assert_job_submitted(doc.get("operations"), doc.doctype)
+	assert_job_submitted(doc.get("operations"), doc.doctype, lock=newly_linked(doc))
+
+
+def refuse_cancelled_job(doc):
+	"""validate on Transportation / Custom Clearance: no new one on a
+	cancelled job. One already there still saves."""
+	if _skip() or not newly_linked(doc):
+		return
+	if cint(frappe.db.get_value("Operations", doc.operations, "docstatus", for_update=True)) == 2:
+		frappe.throw(
+			_("Job {0} is cancelled. A {1} cannot be added to it.").format(frappe.bold(doc.operations), _(doc.doctype)),
+			title=_("Job cancelled"),
+		)

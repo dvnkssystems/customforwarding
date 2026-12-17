@@ -78,19 +78,20 @@
    "in_list_view": 1,
    "in_standard_filter": 1,
    "label": "Clearance Status",
-   "options": "Draft\nSubmitted to Customs\nUnder Review\nDuty Assessed\nReleased\nRejected"
+   "no_copy": 1,
+   "options": "Draft\nSubmitted to Customs\nUnder Review\nDuty Assessed\nReleased\nRejected\nCancelled"
   },
   {
    "fieldname": "bayyan_number",
    "fieldtype": "Data",
    "label": "Bayan No.",
-   "mandatory_depends_on": "eval:doc.clearance_status && ![\"Draft\", \"Rejected\"].includes(doc.clearance_status)"
+   "mandatory_depends_on": "eval:doc.clearance_status && ![\"Draft\", \"Rejected\", \"Cancelled\"].includes(doc.clearance_status)"
   },
   {
    "fieldname": "bayyan_date",
    "fieldtype": "Date",
    "label": "Bayan Date",
-   "mandatory_depends_on": "eval:doc.clearance_status && ![\"Draft\", \"Rejected\"].includes(doc.clearance_status)"
+   "mandatory_depends_on": "eval:doc.clearance_status && ![\"Draft\", \"Rejected\", \"Cancelled\"].includes(doc.clearance_status)"
   },
   {
    "fieldname": "column_break_8",
@@ -286,7 +287,7 @@
    "link_fieldname": "custom_clearance_id"
   }
  ],
- "modified": "2026-11-02 18:00:00.000000",
+ "modified": "2026-12-17 15:00:00.000000",
  "modified_by": "Administrator",
  "module": "Forwarding",
  "name": "Custom Clearance",

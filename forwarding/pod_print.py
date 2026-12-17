@@ -114,13 +114,13 @@ def _transport(doc):
 	rows = frappe.get_all(
 		"Transportation",
 		filters={"operations": doc.name, "docstatus": ["<", 2]},
-		fields=["name", "transporter", "driver", "vehicle", "delivery_date", "delivery_time", "destination_location_address"],
+		fields=["name", "transport_status", "transporter", "driver", "vehicle", "delivery_date", "delivery_time", "destination_location_address"],
 		order_by="creation desc",
-		limit=1,
 	)
-	if not rows:
+	# A cancelled service delivered nothing (H10).
+	t = next((r for r in rows if r.transport_status != "Cancelled"), None)
+	if not t:
 		return frappe._dict()
-	t = rows[0]
 	return frappe._dict(
 		transporter=(frappe.db.get_value("Supplier", t.transporter, "supplier_name") or t.transporter)
 		if t.transporter
