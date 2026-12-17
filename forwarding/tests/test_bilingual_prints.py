@@ -103,6 +103,7 @@ class TestBilingualTaxInvoice(IntegrationTestCase):
 
 	def test_renders_bilingual(self):
 		si = make_invoice()
+		si.docstatus = 1  # a draft prints as a proforma (test_h5_proforma)
 		html = frappe.get_print("Sales Invoice", si.name, "Bilingual Tax Invoice", doc=si, no_letterhead=1)
 		for text in ("TAX INVOICE", "فاتورة ضريبية", "Bank Details", "بيانات البنك", "311111111100003"):
 			self.assertIn(text, html)

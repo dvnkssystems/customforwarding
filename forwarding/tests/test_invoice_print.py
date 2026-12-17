@@ -197,13 +197,11 @@ class TestTaxInvoiceFormat(InvoicePrintCase):
 
 	def test_qr_only_when_file_exists(self):
 		si = make_invoice()
-		si.db_set("ksa_einv_qr", "/files/does-not-exist-r2.png", update_modified=False)
-		html = frappe.get_print("Sales Invoice", si.name, print_format=PRINT_FORMAT)
-		self.assertNotIn("<img", html)
-
+		si.ksa_einv_qr = "/files/does-not-exist-r2.png"
+		si.docstatus = 1  # in memory only: a draft has no QR
+		self.assertNotIn("does-not-exist", invoice_print.zatca_qr(si, "Seller", SELLER_VAT))
 		with patch("forwarding.invoice_print._existing_file", side_effect=lambda url: url):
-			html = frappe.get_print("Sales Invoice", si.name, print_format=PRINT_FORMAT)
-		self.assertIn('src="/files/does-not-exist-r2.png"', html)
+			self.assertEqual(invoice_print.zatca_qr(si, "Seller", SELLER_VAT), "/files/does-not-exist-r2.png")
 
 	def test_pdf_endpoint(self):
 		from forwarding.print_pdf import download_pdf
