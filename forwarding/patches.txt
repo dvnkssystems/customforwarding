@@ -95,3 +95,4 @@ forwarding.patches.v1_0.saudi_address_building_number
 forwarding.patches.v1_0.users_sidebar_entry
 forwarding.patches.v1_0.royal_eagle_reports_menu
 forwarding.patches.v1_0.spr_operations_search
+forwarding.patches.v1_0.quote_prints
