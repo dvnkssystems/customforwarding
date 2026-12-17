@@ -2,12 +2,14 @@
  "actions": [],
  "allow_rename": 0,
  "creation": "2026-06-15 00:00:00.000000",
+ "default_print_format": "Freight Waybill Standard",
  "doctype": "DocType",
  "editable_grid": 1,
  "engine": "InnoDB",
  "field_order": [
   "sb_header",
   "freight_job",
+  "filled_from_job",
   "customer",
   "supplier",
   "cb_header",
@@ -21,8 +23,10 @@
   "vessel_name",
   "bl_no",
   "pol",
+  "old_pol",
   "cb_routing",
   "pod",
+  "old_pod",
   "loading_date",
   "sb_cargo",
   "container_items",
@@ -51,6 +55,14 @@
    "label": "Freight Job",
    "options": "Operations",
    "in_list_view": 1
+  },
+  {
+   "fieldname": "filled_from_job",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "label": "Filled From Job",
+   "print_hide": 1,
+   "read_only": 1
   },
   {
    "fieldname": "customer",
@@ -124,7 +136,16 @@
    "fieldname": "pol",
    "fieldtype": "Link",
    "label": "Port of Loading",
-   "options": "Freight Seaport"
+   "options": "Port"
+  },
+  {
+   "depends_on": "old_pol",
+   "description": "As typed before ports came from the Port list. Printed until a port is chosen.",
+   "fieldname": "old_pol",
+   "fieldtype": "Data",
+   "label": "Old Port of Loading",
+   "print_hide": 1,
+   "read_only": 1
   },
   {
    "fieldname": "cb_routing",
@@ -135,7 +156,16 @@
    "fieldname": "pod",
    "fieldtype": "Link",
    "label": "Port of Discharge",
-   "options": "Freight Seaport"
+   "options": "Port"
+  },
+  {
+   "depends_on": "old_pod",
+   "description": "As typed before ports came from the Port list. Printed until a port is chosen.",
+   "fieldname": "old_pod",
+   "fieldtype": "Data",
+   "label": "Old Port of Discharge",
+   "print_hide": 1,
+   "read_only": 1
   },
   {
    "fieldname": "loading_date",
@@ -228,7 +258,7 @@
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-06-15 00:00:00.000000",
+ "modified": "2026-12-17 16:00:00.000000",
  "modified_by": "Administrator",
  "module": "Forwarding",
  "name": "Freight Waybill",
