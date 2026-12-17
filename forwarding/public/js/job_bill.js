@@ -11,12 +11,18 @@
 	function job_bill_query(frm) {
 		// A job is made through New Job, never from a bill (A-36).
 		if (frm.fields_dict.operations) frm.fields_dict.operations.df.only_select = 1;
-		frm.set_query("operations", () => ({
-			filters: [
-				["Operations", "docstatus", "=", 1],
-				["Operations", "operations_status", "not in", ["Closed", "Cancelled"]],
-			],
-		}));
+		frm.set_query("operations", () => {
+			// A customer's invoice offers that customer's jobs.
+			if (frm.doc.doctype === "Sales Invoice" && frm.doc.customer) {
+				return { query: "forwarding.invoice_jobs.search", filters: { customer: frm.doc.customer } };
+			}
+			return {
+				filters: [
+					["Operations", "docstatus", "=", 1],
+					["Operations", "operations_status", "not in", ["Closed", "Cancelled"]],
+				],
+			};
+		});
 	}
 
 	function job_bill_lock(frm) {

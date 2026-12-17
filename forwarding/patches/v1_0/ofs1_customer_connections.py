@@ -11,7 +11,7 @@ import frappe
 PARENT = "Customer"
 LINKS = [
 	{"link_doctype": "Operations", "link_fieldname": "customer", "group": "Jobs"},
-	{"link_doctype": "Quotation", "link_fieldname": "party_name", "group": "Quotations"},
+	{"link_doctype": "Quote", "link_fieldname": "customer", "group": "Quotations"},
 	{"link_doctype": "Sales Invoice", "link_fieldname": "customer", "group": "Invoices"},
 	{"link_doctype": "Payment Entry", "link_fieldname": "party", "group": "Payments"},
 ]

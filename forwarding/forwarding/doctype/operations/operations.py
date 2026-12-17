@@ -1177,6 +1177,8 @@ def make_sales_invoice(source_name, target_doc=None, ignore_permissions=False):
 
 @frappe.whitelist()
 def make_purchase_invoice(source_name, target_doc=None, ignore_permissions=False):
+	from forwarding.job_bill import bill_in_supplier_currency, estimate_supplier
+
 	# Only a submitted job is invoiced (R3-03); the invoice's validate says so too.
 	from forwarding.invoice_guard import assert_job_submitted
 
@@ -1187,7 +1189,7 @@ def make_purchase_invoice(source_name, target_doc=None, ignore_permissions=False
 		#Get the advance paid Journal Entries in Purchase Invoice Advance
 		if target.get("allocate_advances_automatically"):
 			target.set_advances()
-		# A job names no supplier, so ERPNext filled in the company's default
+		# With no supplier known, ERPNext filled in the company's default
 		# payable. Left there it outlived the choice of a USD supplier, and the
 		# bill was refused (C7). The supplier brings its own account.
 		if not target.supplier:
@@ -1198,6 +1200,11 @@ def make_purchase_invoice(source_name, target_doc=None, ignore_permissions=False
 		target.ignore_pricing_rule = 1
 		target.flags.ignore_permissions = True
 		_invoice_from_today(target)
+		# The estimate's supplier, when its rows name just one.
+		if not target.supplier:
+			target.supplier = estimate_supplier(source)
+			if target.supplier:
+				bill_in_supplier_currency(target)
 		target.run_method("set_missing_values")
 		target.run_method("calculate_taxes_and_totals")
 

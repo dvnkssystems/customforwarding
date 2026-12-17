@@ -378,16 +378,19 @@ MAX_LISTED_CONTAINERS = 12
 
 def invoice_containers(job_name):
 	"""The job's containers for the invoice: {"listed": ["MSCU4821356 – 40' GP", ...],
-	"more": n, "summary": "35 × 40' GP, 5 × 20' GP"}."""
+	"more": n, "total": n, "summary": "35 × 40' GP, 5 × 20' GP"}.
+
+	Containers with no number yet print once per size/type ("4 × 40' HC"),
+	however many rows they were entered on."""
 	if not job_name:
-		return frappe._dict(listed=[], more=0, summary="")
+		return frappe._dict(listed=[], more=0, total=0, summary="")
 	rows = frappe.get_all(
 		"Container Details",
 		filters={"parent": job_name, "parenttype": "Operations"},
 		fields=["container_no", "size", "container_type", "qty"],
 		order_by="idx asc",
 	)
-	listed, counts = [], {}
+	numbered, unnumbered, counts = [], {}, {}
 	for row in rows:
 		label = container_size_type(row.size, row.container_type)
 		number = (row.container_no or "").strip().upper()
@@ -395,12 +398,19 @@ def invoice_containers(job_name):
 		if label:
 			counts[label] = counts.get(label, 0) + count
 		if number:
-			listed.append(f"{number} – {label}" if label else number)
+			numbered.append(f"{number} – {label}" if label else number)
 		elif label:
-			listed.append(f"{count} × {label}")
+			unnumbered[label] = unnumbered.get(label, 0) + count
+	lines = [(text, 1) for text in numbered] + [(f"{n} × {label}", n) for label, n in unnumbered.items()]
+	listed, rest = lines[:MAX_LISTED_CONTAINERS], lines[MAX_LISTED_CONTAINERS:]
+	more = sum(n for _text, n in rest)
 	summary = ", ".join(f"{n} × {label}" for label, n in counts.items())
-	more = max(len(listed) - MAX_LISTED_CONTAINERS, 0)
-	return frappe._dict(listed=listed[:MAX_LISTED_CONTAINERS], more=more, summary=summary if more else "")
+	return frappe._dict(
+		listed=[text for text, _n in listed],
+		more=more,
+		total=sum(n for _text, n in lines),
+		summary=summary if more else "",
+	)
 
 
 def invoice_shipment(job):

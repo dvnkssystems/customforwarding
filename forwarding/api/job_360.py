@@ -637,6 +637,7 @@ def _charges(doc, linked, children):
 		return {
 			"item": r.item,
 			"item_name": r.item_name,
+			"supplier": r.get("supplier") or None,
 			"cost": flt(r.cost),
 			"rate": flt(r.rate),
 			"amount": flt(r.cost),

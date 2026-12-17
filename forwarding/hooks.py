@@ -146,6 +146,7 @@ doc_events = {
 			"forwarding.purchase_invoice.fill_from_job",
 			"forwarding.invoice_currency.fill_exchange_rate",
 			"forwarding.purchase_invoice.due_from_credit_period",
+			"forwarding.invoice_dates.keep_due_date",
 			"forwarding.party_accounts.debit_to_from_job",
 			"forwarding.line_vat.apply",
 		],
@@ -187,6 +188,7 @@ doc_events = {
 			"forwarding.invoice_currency.fill_exchange_rate",
 			"forwarding.party_accounts.credit_to_in_bill_currency",
 			"forwarding.purchase_invoice.due_from_credit_period",
+			"forwarding.invoice_dates.keep_due_date",
 		],
 		"validate": [
 			"forwarding.subscription.enforce_limit",
@@ -222,8 +224,8 @@ doc_events = {
 		"on_submit": "forwarding.job_actuals.on_payment_change",
 	},
 	"Operations": {
-		"before_insert": "forwarding.job_actuals.reset_copied",
-		"after_insert": "forwarding.job_request.on_created",
+		"before_insert": ["forwarding.job_form.refuse_resent", "forwarding.job_actuals.reset_copied"],
+		"after_insert": ["forwarding.job_request.on_created", "forwarding.job_form.remember"],
 		"validate": [
 			"forwarding.customer_credit.validate_blocked",
 			"forwarding.subscription.enforce_limit",

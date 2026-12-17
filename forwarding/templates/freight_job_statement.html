@@ -51,46 +51,39 @@
 		</div>
 	</div>
 
+	{#- The columns picked in the print dialog (s.columns). "Total" spans the text columns before the first amount. -#}
+	{%- set ns = namespace(lead=0, amounts=false) -%}
+	{%- for c in s.columns %}{% if c.money %}{% set ns.amounts = true %}{% elif not ns.amounts %}{% set ns.lead = ns.lead + 1 %}{% endif %}{% endfor %}
 	<table class="rows">
 		<thead>
 			<tr>
 				<th class="idx">#</th>
-				<th>{{ _("Job") }}</th>
-				{% if not s.customer %}<th>{{ _("Customer") }}</th>{% endif %}
-				<th>{{ _("Date") }}</th>
-				<th>{{ _("Mode") }}</th>
-				<th>{{ _("AWB/BL") }}</th>
-				<th class="num">{{ _("Income") }}</th>
-				<th class="num">{{ _("Cost") }}</th>
-				<th class="num">{{ _("Balance") }}</th>
-				<th>{{ _("Billing Status") }}</th>
+				{% for c in s.columns %}<th{% if c.money %} class="num"{% endif %}>{{ c.label }}</th>
+				{% endfor %}
 			</tr>
 		</thead>
 		<tbody>
 			{% for r in s.rows %}
 			<tr>
 				<td class="idx">{{ loop.index }}</td>
-				<td>{{ r.job }}</td>
-				{% if not s.customer %}<td>{{ r.customer or "" }}</td>{% endif %}
-				<td>{{ formatdate(r.date) if r.date else "" }}</td>
-				<td>{{ r.mode_of_shipment or "" }}</td>
-				<td>{{ r.awb_number or "" }}</td>
-				<td class="num">{{ money(r.income) }}</td>
-				<td class="num">{{ money(r.cost) }}</td>
-				<td class="num">{{ money(r.balance) }}</td>
-				<td>{{ _(r.billing_status) if r.billing_status else "" }}</td>
+				{% for c in s.columns %}
+				{%- set value = r.get(c.fieldname) %}
+				{%- if c.money %}<td class="num">{{ money(value) }}</td>
+				{%- elif c.fieldname == "date" %}<td>{{ formatdate(value) if value else "" }}</td>
+				{%- elif c.fieldname == "billing_status" %}<td>{{ _(value) if value else "" }}</td>
+				{%- else %}<td>{{ value or "" }}</td>
+				{%- endif %}
+				{% endfor %}
 			</tr>
 			{% else %}
-			<tr><td class="empty" colspan="{{ 9 if s.customer else 10 }}">{{ _("No jobs match these filters.") }}</td></tr>
+			<tr><td class="empty" colspan="{{ s.columns | length + 1 }}">{{ _("No jobs match these filters.") }}</td></tr>
 			{% endfor %}
 			{% if s.rows %}
 			<tr class="total">
-				<td></td>
-				<td colspan="{{ 4 if s.customer else 5 }}">{{ _("Total") }} ({{ s.rows|length }} {{ _("jobs") if s.rows|length != 1 else _("job") }})</td>
-				<td class="num">{{ money(s.totals.income) }}</td>
-				<td class="num">{{ money(s.totals.cost) }}</td>
-				<td class="num">{{ money(s.totals.balance) }}</td>
-				<td></td>
+				<td>{% if not ns.lead %}{{ _("Total") }}{% endif %}</td>
+				{% if ns.lead %}<td colspan="{{ ns.lead }}">{{ _("Total") }} ({{ s.rows|length }} {{ _("jobs") if s.rows|length != 1 else _("job") }})</td>{% endif %}
+				{% for c in s.columns[ns.lead:] %}{% if c.money %}<td class="num">{{ money(s.totals[c.fieldname]) }}</td>{% else %}<td></td>{% endif %}
+				{% endfor %}
 			</tr>
 			{% endif %}
 		</tbody>

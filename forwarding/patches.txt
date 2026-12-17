@@ -101,3 +101,4 @@ forwarding.patches.v1_0.direct_payment_requests
 forwarding.patches.v1_0.quote_prints_customer
 forwarding.patches.v1_0.job_request_links
 forwarding.patches.v1_0.disable_public_signup
+forwarding.patches.v1_0.quotes_not_quotations
