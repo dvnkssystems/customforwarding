@@ -170,8 +170,10 @@ def zatca_qr(doc, seller_name, seller_tax_id):
 	QR -- seller name, VAT number, timestamp, total, VAT -- is built with
 	ksa_compliance's own TLV encoder from the seller on the invoice. Only a
 	submitted invoice with a seller VAT number gets one: the QR states both.
-	Nothing here calls ZATCA.
+	Nothing here calls ZATCA. A draft has none at all: it is not a tax invoice (H5).
 	"""
+	if doc.docstatus == 0:
+		return ""
 	if frappe.db.exists("DocType", "Sales Invoice Additional Fields"):
 		siaf = frappe.db.get_value(
 			"Sales Invoice Additional Fields",
@@ -345,7 +347,7 @@ def get_tax_invoice_context(doc):
 		words_en=doc.get("in_words") or money_in_words(grand_total, doc.currency),
 		words_ar=amount_in_words_ar(grand_total, doc.currency),
 		qr=zatca_qr(doc, seller_name, seller_tax_id),
-		**invoice_title(doc, customer_tax_id),
+		**(draft_title(doc) if doc.docstatus == 0 else invoice_title(doc, customer_tax_id)),
 	)
 
 
@@ -421,6 +423,31 @@ def invoice_shipment(job):
 		pod=port_label(job.get("port_of_destination")),
 		containers=invoice_containers(job.get("name")),
 	)
+
+
+def draft_title(doc):
+	"""Title, number label and foot note of a draft's print (H5).
+
+	A draft has no tax invoice behind it yet, so it must not read as one: an
+	invoice prints as a Proforma Invoice, a credit or debit note as a draft.
+	"""
+	if doc.get("is_return") or doc.get("is_debit_note"):
+		title = invoice_title(doc, None)
+		return {
+			"draft": True,
+			"title": _("Draft {0}").format(title["title"]),
+			"title_ar": f"مسودة {title['title_ar']}",
+			"note": _("This is a draft, not a tax document."),
+			"note_ar": "هذه مسودة وليست مستنداً ضريبياً.",
+		}
+	return {
+		"draft": True,
+		"title": _("Proforma Invoice"),
+		"title_ar": "فاتورة مبدئية",
+		"number_label": _("Proforma No."),
+		"note": _("This is a proforma invoice, not a tax invoice."),
+		"note_ar": "هذه فاتورة مبدئية وليست فاتورة ضريبية.",
+	}
 
 
 def invoice_title(doc, buyer_tax_id):
