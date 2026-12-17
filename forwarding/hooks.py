@@ -223,6 +223,7 @@ doc_events = {
 	},
 	"Operations": {
 		"before_insert": "forwarding.job_actuals.reset_copied",
+		"after_insert": "forwarding.job_request.on_created",
 		"validate": [
 			"forwarding.customer_credit.validate_blocked",
 			"forwarding.subscription.enforce_limit",
@@ -240,7 +241,10 @@ doc_events = {
 			"forwarding.job_events.on_job_change",
 		],
 		"on_cancel": "forwarding.job_events.on_job_change",
-		"on_trash": "forwarding.job_events.on_job_change",
+		"on_trash": ["forwarding.job_request.on_deleted", "forwarding.job_events.on_job_change"],
+	},
+	"Freight Job Request": {
+		"after_insert": "forwarding.job_request.notify_staff",
 	},
 	"Transportation": {
 		"validate": "forwarding.child_tables.apply",
@@ -289,11 +293,12 @@ doc_events = {
 		],
 		"before_submit": ["forwarding.customer_credit.refuse_blocked", "forwarding.quote.before_submit"],
 		"before_cancel": "forwarding.quote.before_cancel",
+		"after_insert": "forwarding.job_request.on_created",
 		"on_update": "forwarding.job_events.on_quote_change",
 		"on_submit": "forwarding.job_events.on_quote_change",
 		"on_cancel": "forwarding.job_events.on_quote_change",
 		"on_update_after_submit": "forwarding.job_events.on_quote_change",
-		"on_trash": "forwarding.job_events.on_quote_change",
+		"on_trash": ["forwarding.job_request.on_deleted", "forwarding.job_events.on_quote_change"],
 	},
 	"Contact": {
 		"on_update": "forwarding.job_events.on_party_detail_change",

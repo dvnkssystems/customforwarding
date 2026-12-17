@@ -10,11 +10,13 @@
   "partner_company",
   "partner_contact",
   "partner_email",
+  "partner_phone",
   "cb_partner",
   "status",
   "linked_job",
   "sb_ship",
   "job_type",
+  "mode_of_shipment",
   "activity_code",
   "awb_bl_no",
   "origin",
@@ -22,6 +24,7 @@
   "cb_ship",
   "cargo_description",
   "weight",
+  "volume",
   "pieces",
   "special_instructions"
  ],
@@ -47,6 +50,11 @@
    "fieldtype": "Data",
    "label": "Partner Email",
    "options": "Email"
+  },
+  {
+   "fieldname": "partner_phone",
+   "fieldtype": "Data",
+   "label": "Partner Phone"
   },
   {
    "fieldname": "cb_partner",
@@ -77,6 +85,13 @@
    "fieldtype": "Select",
    "label": "Job Type",
    "options": "Import\nExport\nLocal",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "mode_of_shipment",
+   "fieldtype": "Select",
+   "label": "Mode of Shipment",
+   "options": "\nSea\nAir\nLand",
    "in_list_view": 1
   },
   {
@@ -115,6 +130,11 @@
    "label": "Weight"
   },
   {
+   "fieldname": "volume",
+   "fieldtype": "Float",
+   "label": "Volume (CBM)"
+  },
+  {
    "fieldname": "pieces",
    "fieldtype": "Int",
    "label": "Pieces"
@@ -127,7 +147,7 @@
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-06-15 00:00:00.000000",
+ "modified": "2026-12-17 16:00:00.000000",
  "modified_by": "Administrator",
  "module": "Forwarding",
  "name": "Freight Job Request",
