@@ -1,6 +1,6 @@
 # Copyright (c) 2026, DVNKS Systems and contributors
 # For license information, please see license.txt
-"""Cancel, delete and amend a job (Round 2: R2-09, R2-11, R2-34).
+"""Cancel, delete, amend and resume a job (Round 2: R2-09, R2-11, R2-34; H6).
 
 The job page's More menu calls these instead of frappe.client.cancel /
 delete_doc, so the rules about what is linked to the job live in one place:
@@ -17,6 +17,7 @@ delete_job   A draft or cancelled job is deleted only when no invoice,
 amend_job    A cancelled job, not amended yet, as a new unsaved draft linked
              through amended_from: Frappe's own amend, done on the server so
              the page opens the copy in the job form.
+resume_job   A job on hold goes back to the status it had before the hold.
 
 linked_records() is what all three read; the page asks it first so it can
 name the records in its confirmation before anything is changed.
@@ -27,6 +28,7 @@ from frappe import _
 from frappe.utils import cint
 
 JOB = "Operations"
+ON_HOLD = "On Hold"
 INVOICES = ("Sales Invoice", "Purchase Invoice")
 # Linked by `operations`, and not submittable: one that exists is a live record.
 SERVICES = ("Transportation", "Custom Clearance")
@@ -213,6 +215,35 @@ def amend_job(job):
 		row.docstatus = 0
 		row.parent = None
 	return copy.as_dict(convert_dates_to_str=True)
+
+
+@frappe.whitelist(methods=["POST"])
+def resume_job(job):
+	"""Take a job off hold (H6): back to the status it had before, so one that
+	was Delivered is not set back to Open, and one that was Closed is not
+	re-opened this way. The reason is cleared; the job's history keeps it."""
+	doc = frappe.get_doc(JOB, job)
+	doc.check_permission("write")
+	if doc.docstatus == 2 or doc.operations_status != ON_HOLD:
+		frappe.throw(_("Job {0} is not on hold.").format(frappe.bold(job)), title=_("Cannot resume"))
+	doc.operations_status = _status_before_hold(job)
+	doc.hold_reason = None
+	doc.save()
+	return {"name": job, "operations_status": doc.operations_status}
+
+
+def _status_before_hold(job):
+	"""What the job's history says it was when it was last put on hold, else Open."""
+	for data in frappe.get_all(
+		"Version",
+		filters={"ref_doctype": JOB, "docname": job, "data": ["like", "%operations_status%"]},
+		pluck="data",
+		order_by="creation desc",
+	):
+		for fieldname, old, new in frappe.parse_json(data).get("changed") or []:
+			if fieldname == "operations_status" and new == ON_HOLD:
+				return old if old and frappe.db.exists("Operations Status", old) else "Open"
+	return "Open"
 
 
 def _amended_to(job):
