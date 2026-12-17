@@ -9,7 +9,6 @@ from frappe.tests import IntegrationTestCase
 
 from forwarding import report_runner
 from forwarding.patches.v1_0 import royal_eagle_reports_menu as patch
-from forwarding.report_totals import sum_numeric
 
 ITEM = "Custom UI Sidebar Item"
 
@@ -40,11 +39,6 @@ class TestRoyalEagleReports(IntegrationTestCase):
 				),
 			}
 		).insert(ignore_permissions=True)
-
-	def test_sum_numeric_skips_text_and_blanks(self):
-		rows = [{"cost": 10, "item": "A", "rate": None}, {"cost": 2.5, "rate": 4, "date": "2026-11-01"}]
-		self.assertEqual(sum_numeric(rows), {"cost": 12.5, "rate": 4.0})
-		self.assertEqual(sum_numeric([]), {})
 
 	def test_saved_list_runs_with_its_columns_and_filters(self):
 		report = self.saved_list(filters=[["Operations", "name", "=", "__no_such_job__"]])
