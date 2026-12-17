@@ -6,51 +6,67 @@ import frappe
 from frappe import _
 from frappe.utils import flt
 
-AMOUNT_FIELDS = ('cost', 'rate', 'paid_amount', 'pending_amount',
-				'received_amount', 'pending_amount_to_receive')
+from forwarding.estimation import get_actuals
+from forwarding.job_actuals import billed_by_row
+
+AMOUNT_FIELDS = ("cost", "rate", "actual_cost", "actual_income", "paid_amount", "received_amount")
+
 
 def execute(filters=None):
-	columns, data = [], []
-	columns = get_columns()
-	row = {}
-	items = get_data(filters)
-	for item in items:
-		cost_table_details_ = get_cost_table_details(item.operations)
-		cost_table_details = [dict(ct_dict_) for ct_dict_ in cost_table_details_]
-		if cost_table_details:
-			total = get_totals(cost_table_details)
-			item.update({
-							"item":'',
-							"account":"Total",
-							"cost":total['cost'],
-							"rate":total['rate'],
-							"paid_amount":total['paid_amount'],
-							'pending_amount': total['pending_amount'],
-							'received_amount': total['received_amount'],
-							'pending_amount_to_receive': total['pending_amount_to_receive'],
-							})
-			pnl = flt(total['received_amount']) - flt(total['paid_amount'])
-			item.update({'pnl':pnl})
-			item.update({'estimated_pnl': flt(total['rate']) - flt(total['cost'])})
+	jobs = get_data(filters or {})
+	# The ledger, as in Estimation vs Actual, so both reports agree on a job.
+	names = [job.operations for job in jobs]
+	actuals = get_actuals(names, {}) if names else {}
+	cost_rows = get_cost_rows(names)
+	booked = {name: cost_rows[name] for name in names if name in actuals}
+	cost = billed_by_row("Purchase Invoice", booked) if booked else {}
+	income = billed_by_row("Sales Invoice", booked) if booked else {}
 
-		item.update({"indent":0})
-		data.append(item)
-		
-		if cost_table_details:
-			for ct in cost_table_details:
-				row = {"indent":1}
-				row.update(ct)
-				row.update({"pnl":flt(flt(ct['received_amount']) - flt(ct['paid_amount']))})
-				row.update({"estimated_pnl": flt(ct['rate']) - flt(ct['cost'])})
-				data.append(row)
+	data = []
+	total = dict.fromkeys(AMOUNT_FIELDS, 0)
+	for job in jobs:
+		rows = cost_rows[job.operations]
+		actual = actuals.get(job.operations)
+		if rows or actual:
+			rows = get_rows(rows, actual or {}, cost, income)
+			job.update(get_totals(rows), item="", account="Total")
+			for field in AMOUNT_FIELDS:
+				total[field] += job[field]
+		data.append(with_profit(dict(job, indent=0)))
+		data.extend(with_profit(dict(row, indent=1)) for row in rows)
 
-	return columns, data
+	if data:
+		# The report's own last row: Frappe's adds each job to its rows again.
+		data.append(with_profit(dict(total, account="Grand Total", indent=0)))
+	return get_columns(), data, None, None, None, 1
 
-def get_totals(cost_table_details):
-	return {
-		field: sum(flt(ct.get(field)) for ct in cost_table_details)
-		for field in AMOUNT_FIELDS
+
+def get_rows(rows, actual, cost, income):
+	"""The job's cost rows with what was really billed for each (H13). What the
+	ledger holds beyond them (a charge outside the estimate, a journal entry)
+	goes on a line of its own, so the lines add up to it."""
+	for row in rows:
+		row.actual_cost = flt(cost.get(row.name), 2)
+		row.actual_income = flt(income.get(row.name), 2)
+	other = {
+		"actual_cost": flt(flt(actual.get("expense")) - sum(r.actual_cost for r in rows), 2),
+		"actual_income": flt(flt(actual.get("income")) - sum(r.actual_income for r in rows), 2),
 	}
+	if any(other.values()):
+		rows = [*rows, frappe._dict(dict.fromkeys(AMOUNT_FIELDS, 0), account=_("Other, not in the estimate"), **other)]
+	return rows
+
+
+def get_totals(rows):
+	return {field: flt(sum(flt(row.get(field)) for row in rows), 2) for field in AMOUNT_FIELDS}
+
+
+def with_profit(row):
+	if "cost" in row:
+		row["estimated_pnl"] = flt(row["rate"]) - flt(row["cost"])
+		row["pnl"] = flt(row["actual_income"]) - flt(row["actual_cost"])
+	return row
+
 
 def get_conditions(filters):
 	conditions = ""
@@ -95,14 +111,17 @@ def get_data(filters):
 	
 	return items
 
-def get_cost_table_details(operations):
-	return frappe.db.get_all("Cost Table",
-							filters={"parent":operations},
-							fields=['item','account','cost','rate','paid_amount',
-									'pending_amount',
-									'received_amount',
-									'pending_amount_to_receive'
-									])
+def get_cost_rows(names):
+	out = {name: [] for name in names}
+	if names:
+		for row in frappe.get_all(
+			"Cost Table",
+			filters={"parent": ("in", names), "parenttype": "Operations", "parentfield": "cost_table"},
+			fields=["name", "parent", "item", "account", "cost", "rate", "paid_amount", "received_amount"],
+			order_by="idx asc",
+		):
+			out[row.pop("parent")].append(row)
+	return out
 
 def get_columns():
 	columns = [
@@ -195,14 +214,14 @@ def get_columns():
 		},
 		{
 			'label': _("Actual Income" ),
-			'fieldname': 'pending_amount_to_receive',
+			'fieldname': 'actual_income',
 			'fieldtype': 'Currency',
 			"options":"Currency",
 			'width': 80
 		},				
 		{
 			'label': _("Actual Cost"),
-			'fieldname': 'pending_amount',
+			'fieldname': 'actual_cost',
 			'fieldtype': 'Currency',
 			"options":"Currency",
 			'width': 80
