@@ -228,7 +228,9 @@ doc_events = {
 			"forwarding.subscription.enforce_limit",
 			"forwarding.child_tables.apply",
 			"forwarding.customer_credit.warn_over_limit",
+			"forwarding.job_actuals.keep_current",
 		],
+		"before_update_after_submit": "forwarding.job_actuals.keep_current",
 		"before_submit": "forwarding.customer_credit.refuse_blocked",
 		# The clearance's Documents table mirrors the job's customs rows (R3-36).
 		"on_update": ["forwarding.clearance_documents.sync_from_job", "forwarding.job_events.on_job_change"],
