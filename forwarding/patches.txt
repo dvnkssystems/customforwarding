@@ -100,3 +100,4 @@ forwarding.patches.v1_0.waybill_ports
 forwarding.patches.v1_0.direct_payment_requests
 forwarding.patches.v1_0.quote_prints_customer
 forwarding.patches.v1_0.job_request_links
+forwarding.patches.v1_0.disable_public_signup
