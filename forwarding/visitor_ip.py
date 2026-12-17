@@ -9,6 +9,10 @@ in X-Portal-Visitor-IP along with a key only it and this site know.
 The address is believed only with the right key: anyone can send a header, and
 a made-up address would walk around the limit. With no `portal_proxy_key` in
 site_config, or a wrong one, the connecting address is used, as before.
+
+Older Frappe names a limit's counter after `form_dict.cmd`, which /api/v2 takes
+from the caller: a new name each time meant no limit at all. The counter is
+named after the function here, with or without a key.
 """
 
 import hmac
@@ -42,18 +46,19 @@ def get_visitor_ip() -> str | None:
 
 
 def use_visitor_ip(fn):
-	"""Put above `@rate_limit` so it counts the visitor, not the proxy."""
+	"""Put above `@rate_limit` so it counts the visitor, on one counter."""
+	counter = f"{fn.__module__}.{fn.__qualname__}"
 
 	@wraps(fn)
 	def wrapper(*args, **kwargs):
-		visitor = get_visitor_ip()
-		if not visitor:
-			return fn(*args, **kwargs)
-		connecting = frappe.local.request_ip
-		frappe.local.request_ip = visitor
+		connecting = getattr(frappe.local, "request_ip", None)
+		cmd = frappe.form_dict.get("cmd")
+		frappe.local.request_ip = get_visitor_ip() or connecting
+		frappe.form_dict.cmd = counter
 		try:
 			return fn(*args, **kwargs)
 		finally:
 			frappe.local.request_ip = connecting
+			frappe.form_dict.cmd = cmd
 
 	return wrapper

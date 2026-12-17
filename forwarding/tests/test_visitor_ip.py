@@ -63,6 +63,16 @@ class TestVisitorIP(unittest.TestCase):
 		self.call("203.0.113.1", KEY)
 		self.assertEqual(frappe.local.request_ip, PROXY)
 
+	def test_caller_cannot_name_the_counter(self):
+		seen = use_visitor_ip(lambda: frappe.form_dict.cmd)
+		names = set()
+		for cmd, key in (("one", KEY), ("two", KEY), ("three", None), (None, None)):
+			frappe.form_dict.cmd = cmd
+			names.add(self.call("203.0.113.1", key, fn=seen))
+			self.assertEqual(frappe.form_dict.cmd, cmd)
+		self.assertEqual(len(names), 1)
+		self.assertTrue(names.pop().startswith(__name__))
+
 	def test_made_up_addresses_do_not_escape_the_limit(self):
 		for bad in (None, "", "wrong" * 8, KEY + "x", "é" * 40):
 			with self.subTest(key=bad):
