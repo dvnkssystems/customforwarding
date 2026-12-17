@@ -157,6 +157,38 @@ class TestJobActuals(IntegrationTestCase):
 		job_actuals.reset_copied(copy)
 		self.assertEqual((copy.cost_table[0].paid_amount, copy.cost_table[0].pending_amount), (0, 1000))
 
+	def test_duplicated_job_gets_its_own_project(self):
+		source = frappe.get_doc("Operations", self.job.name)
+		self.assertEqual(source.project, source.name)
+		copy = frappe.copy_doc(source)
+		copy.insert(ignore_permissions=True)
+		self.assertEqual(copy.project, copy.name)
+		self.assertTrue(frappe.db.exists("Project", copy.name))
+		self.assertEqual(frappe.db.get_value("Operations", source.name, "project"), source.name)
+
+		# Its bill and payment go to it, not to the job it was copied from.
+		copy.submit()
+		pi = self.real_bill(copy)
+		pe = self.pay(pi)
+		self.assertEqual((pi.project, pe.project), (copy.name, copy.name))
+		self.assertEqual(self.paid(), [0, 0])
+		self.assertEqual([f[0] for f in self.figures(rows=[r.name for r in copy.cost_table])], [1000, 100])
+
+	def test_amended_job_gets_its_own_project(self):
+		self.job.reload()
+		self.job.cancel()
+		copy = frappe.copy_doc(self.job)
+		copy.amended_from = self.job.name
+		copy.docstatus = 0
+		copy.insert(ignore_permissions=True)
+		self.assertEqual(copy.project, copy.name)
+
+	def test_a_project_that_is_not_a_jobs_is_kept(self):
+		name = f"_T-H14-{frappe.generate_hash(length=6)}"
+		project = frappe.get_doc({"doctype": "Project", "project_name": name, "company": self.job.company})
+		project.insert(ignore_permissions=True)
+		self.assertEqual(make(project=project.name).project, project.name)
+
 	def real_bill(self, job=None, share=1, currency="SAR", rate=1):
 		from forwarding.forwarding.doctype.operations.operations import make_purchase_invoice
 
