@@ -227,7 +227,7 @@ doc_events = {
 			"forwarding.customer_credit.validate_blocked",
 			"forwarding.subscription.enforce_limit",
 			"forwarding.child_tables.apply",
-			"forwarding.customer_credit.warn_job_over_limit",
+			"forwarding.customer_credit.warn_over_limit",
 		],
 		"before_submit": "forwarding.customer_credit.refuse_blocked",
 		# The clearance's Documents table mirrors the job's customs rows (R3-36).
@@ -277,8 +277,13 @@ doc_events = {
 	},
 	"Quote": {
 		# Submit approves the quote (M-08); status follows docstatus.
-		"validate": "forwarding.quote.validate",
-		"before_submit": "forwarding.quote.before_submit",
+		# The credit checks after it: they read the party and total it sets.
+		"validate": [
+			"forwarding.quote.validate",
+			"forwarding.customer_credit.validate_blocked",
+			"forwarding.customer_credit.warn_over_limit",
+		],
+		"before_submit": ["forwarding.customer_credit.refuse_blocked", "forwarding.quote.before_submit"],
 		"before_cancel": "forwarding.quote.before_cancel",
 		"on_update": "forwarding.job_events.on_quote_change",
 		"on_submit": "forwarding.job_events.on_quote_change",
