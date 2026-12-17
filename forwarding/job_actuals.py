@@ -56,8 +56,12 @@ def on_payment_reconciled(doc, method=None):
 
 
 def reset_copied(doc, method=None):
-	"""Operations before_insert: a job duplicated from another has been paid
-	nothing yet."""
+	"""Operations before_insert: a job duplicated or amended from another has
+	been paid nothing yet, and gets its own Project (Operations.ensure_project).
+	With the other job's, its bills and payments were booked to that job. A
+	Project that is not a job's is kept."""
+	if doc.get("project") and frappe.db.exists("Operations", doc.project):
+		doc.project = None
 	for row in doc.get("cost_table") or []:
 		for settled_field, open_field, estimate_field in FIELDS.values():
 			if flt(row.get(settled_field)):
