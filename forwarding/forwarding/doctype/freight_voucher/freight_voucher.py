@@ -3,6 +3,7 @@
 
 import frappe
 from frappe.model.document import Document
+from frappe.utils import flt
 
 
 class FreightVoucher(Document):
@@ -11,7 +12,11 @@ class FreightVoucher(Document):
 	JOURNAL = ("N", "TV", "IV")
 
 	def before_save(self):
-		self.local_amount = (self.amount or 0) * (self.exchange_rate or 1)
+		# flt: before_save runs ahead of Frappe's own numeric casting, so a client
+		# that sends a default as text ("1") would make this Python string
+		# repetition: 50 * "1" is fifty 1s, and the save failed with
+		# "Out of range value for column 'local_amount'" (ONE Freight, Dec 2026).
+		self.local_amount = flt(self.amount) * (flt(self.exchange_rate) or 1)
 		if self.party_type == "Customer":
 			self.party = self.customer or self.party
 		elif self.party_type == "Supplier":
@@ -55,11 +60,36 @@ class FreightVoucher(Document):
 			pe.paid_to = party_account
 		pe.reference_no = self.reference_no or self.name
 		pe.reference_date = self.reference_date or self.posting_date
+		# Required on Payment Entry on these sites (Property Setter / Custom
+		# Field): Mode of Payment, and Type, fetched from it. abb picks the
+		# naming series (CPV/BPV/CRV/BRV), as the site's Payment Entry script does.
+		pe.mode_of_payment = self._mode_of_payment()
+		pe.type = frappe.db.get_value("Mode of Payment", pe.mode_of_payment, "type")
+		pe.abb = payment_abb(pe.payment_type, pe.type)
+		if self.freight_job:
+			pe.branch = frappe.db.get_value("Operations", self.freight_job, "branch")
 		pe.flags.ignore_permissions = True
 		pe.insert()
 		pe.submit()
 		self.db_set("internal_voucher_type", "Payment Entry")
 		self.db_set("internal_voucher", pe.name)
+
+	def _mode_of_payment(self):
+		"""The Mode of Payment whose default account, for this company, is the
+		voucher's Bank/Cash Account."""
+		modes = frappe.get_all(
+			"Mode of Payment Account",
+			filters={"company": self.company, "default_account": self.bank_cash_account, "parenttype": "Mode of Payment"},
+			pluck="parent",
+		)
+		enabled = [m for m in modes if frappe.db.get_value("Mode of Payment", m, "enabled")]
+		if not enabled:
+			frappe.throw(
+				frappe._(
+					"No Mode of Payment uses {0} as its account for {1}. Set it as the default account of a Mode of Payment first."
+				).format(frappe.bold(self.bank_cash_account), self.company)
+			)
+		return enabled[0]
 
 	def _make_journal_entry(self):
 		if not (self.bank_cash_account and self.contra_account):
@@ -84,3 +114,11 @@ class FreightVoucher(Document):
 				if doc.docstatus == 1:
 					doc.flags.ignore_permissions = True
 					doc.cancel()
+
+
+def payment_abb(payment_type, mode_type):
+	"""The Payment Entry abb (naming) code: Cash or Bank, Pay or Receive."""
+	cash = mode_type == "Cash"
+	if payment_type == "Pay":
+		return "CPV" if cash else "BPV"
+	return "CRV" if cash else "BRV"
