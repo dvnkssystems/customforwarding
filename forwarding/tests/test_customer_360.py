@@ -200,6 +200,7 @@ class TestCustomer360(IntegrationTestCase):
 
 		sales_person = frappe.db.get_value("Sales Person", {"is_group": 0}, "name")
 		if sales_person:
+			self.customer.db_set("is_blocked", 0)  # a blocked customer takes no job (H12)
 			make(customer=self.customer.name, salesman=sales_person)
 			self.assertEqual(fresh(self.customer.name)["customer"]["salesman"], sales_person)
 

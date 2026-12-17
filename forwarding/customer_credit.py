@@ -4,13 +4,14 @@
 
 Is Blocked and the Freight credit limit (credit_limit_flcs) were only shown on
 the Customer. Wired up as doc_events, so they hold on every path that saves a
-job or an invoice -- the app, the desk, imports and the make_* mappers.
+quote, a job or an invoice -- the app, the desk, imports and the make_* mappers.
 
-Blocked: no new job or invoice, and no draft of either is submitted. Records
-already submitted go on as before, and a credit note is always allowed.
+Blocked: no new quote, job or invoice, and no draft of one is submitted. Records
+already submitted go on as before, and a credit note is always allowed. A quote
+to a prospect has no Customer yet; the job made from it is checked.
 
-Credit limit: a job over it is saved with a warning; an invoice over it is
-submitted only by an approver, and a comment on the invoice says so. Credit
+Credit limit: a quote or job over it is saved with a warning; an invoice over it
+is submitted only by an approver, and a comment on the invoice says so. Credit
 used is the figure the Customer page shows. Where ERPNext's own Customer Credit
 Limit row is set, ERPNext applies that one on submit and this stays out of it.
 """
@@ -42,12 +43,13 @@ def refuse_blocked(doc, method=None):
 		return
 	if not frappe.db.get_value("Customer", doc.customer, "is_blocked"):
 		return
-	what = _("job") if doc.doctype == "Operations" else _("invoice")
-	frappe.throw(
-		_("Customer {0} is blocked, so this {1} cannot be saved or submitted. Untick Is Blocked on the customer first.").format(
-			frappe.bold(doc.customer), what
-		),
-		title=_("Customer is blocked"),
+	frappe.throw(blocked_message(doc.doctype, frappe.bold(doc.customer)), title=_("Customer is blocked"))
+
+
+def blocked_message(doctype, customer):
+	what = {"Operations": _("job"), "Quote": _("quote")}.get(doctype, _("invoice"))
+	return _("Customer {0} is blocked: a new {1} cannot be saved and a draft cannot be submitted. Untick Is Blocked on the customer first.").format(
+		customer, what
 	)
 
 
@@ -102,17 +104,55 @@ def can_approve(user=None):
 	return bool(set(APPROVER_ROLES) & set(frappe.get_roles(user)))
 
 
-def warn_job_over_limit(doc, method=None):
-	"""A new job, or one being submitted, whose estimate takes the customer over."""
-	if _skip() or not (doc.is_new() or doc.get("_action") == "submit"):
+def estimated(doc):
+	"""What a quote or job expects to bill, in company currency. A quote's total
+	has its VAT; a job's estimate has none."""
+	if doc.doctype == "Quote":
+		return flt(doc.get("total"), 2)
+	return flt(sum(flt(r.rate) for r in doc.get("cost_table") or []), 2)
+
+
+def estimate_warning(customer, company, amount):
+	"""The warning for a quote or job of `amount` that takes the customer over,
+	or None. A quote has no company of its own: the default one is used."""
+	company = company or party_360.default_company()
+	over = over_limit(customer, company, amount)
+	if not over:
+		return None
+	name = frappe.db.get_value("Customer", customer, "customer_name")
+	party = frappe._dict(customer=customer, customer_name=name, company=company)
+	return _("{0} A manager has to submit the invoice.").format(over_limit_message(party, over))
+
+
+def warn_over_limit(doc, method=None):
+	"""validate on a quote or job: when it is new, being submitted, or a draft
+	whose customer or value changed. Other edits do not repeat the warning."""
+	if _skip():
 		return
-	over = over_limit(doc.customer, doc.company, sum(flt(r.rate) for r in doc.get("cost_table") or []))
-	if over:
-		frappe.msgprint(
-			_("{0} A manager has to submit the invoice.").format(over_limit_message(doc, over)),
-			title=_("Over the credit limit"),
-			indicator="orange",
-		)
+	before = doc.get_doc_before_save()
+	if before and doc.get("_action") != "submit" and (before.get("customer"), estimated(before)) == (doc.customer, estimated(doc)):
+		return
+	message = estimate_warning(doc.get("customer"), doc.get("company"), estimated(doc))
+	if message:
+		frappe.msgprint(message, title=_("Over the credit limit"), indicator="orange")
+
+
+@frappe.whitelist()
+def credit_notice(doctype, customer, company=None, amount=0):
+	"""What saving would say, for a form still being filled in:
+	{blocked: message | None, over_limit: message | None}. `amount` is the
+	quote's or job's value in company currency; an invoice is only checked for
+	a blocked customer, its limit is asked about on submit (submit_notice)."""
+	if doctype not in ("Quote", "Operations", "Sales Invoice"):
+		frappe.throw(_("Not available for {0}").format(doctype))
+	frappe.has_permission("Customer", "read", customer, throw=True)
+	if company and company != party_360.default_company():
+		frappe.has_permission("Company", "read", company, throw=True)
+	blocked = frappe.db.get_value("Customer", customer, "is_blocked")
+	return {
+		"blocked": blocked_message(doctype, customer) if blocked else None,
+		"over_limit": None if blocked or doctype == "Sales Invoice" else estimate_warning(customer, company, flt(amount)),
+	}
 
 
 def check_invoice_limit(doc, method=None):

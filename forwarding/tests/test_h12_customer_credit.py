@@ -13,8 +13,9 @@ from frappe.tests import IntegrationTestCase
 
 from forwarding import customer_credit
 from forwarding.api import zatca
-from forwarding.tests.test_customer_360 import make_customer
-from forwarding.tests.test_job_360 import add_estimate, make
+from forwarding.tests.test_customer_360 import make_customer, make_quote
+from forwarding.quote_to_job import duplicate_quote, make_operations_from_quote
+from forwarding.tests.test_job_360 import add_estimate, any_service_scope, make
 
 
 class TestCustomerCredit(IntegrationTestCase):
@@ -98,6 +99,10 @@ class TestCustomerCredit(IntegrationTestCase):
 		job = make(customer=self.customer.name)
 		self.assertFalse(self.warnings())
 		job = add_estimate(job, selling=500)
+		self.assertEqual(len(self.warnings()), 1)
+		frappe.clear_messages()
+		job.cargo_description = "Nothing about the money"
+		job.save()
 		self.assertFalse(self.warnings())
 		job.submit()
 		self.assertEqual(job.docstatus, 1)
@@ -147,3 +152,71 @@ class TestCustomerCredit(IntegrationTestCase):
 		hooks = frappe.get_hooks("doc_events")["Sales Invoice"]["before_submit"]
 		self.assertIn("forwarding.customer_credit.check_invoice_limit", hooks)
 		self.assertIn("forwarding.customer_credit.refuse_blocked", hooks)
+
+	# -- Quotes
+
+	def item(self):
+		return frappe.db.get_value("Item", {"disabled": 0, "has_variants": 0}, "name", order_by="name")
+
+	def quote(self, rate=500, **values):
+		return make_quote(self.customer.name, items=[{"item": self.item(), "rate": rate, "units": 1}], **values)
+
+	def test_no_new_quote_for_a_blocked_customer(self):
+		quote = self.quote(submit=True)
+		self.set(is_blocked=1)
+		self.refused(self.quote, self.customer.name, "is blocked", "new quote")
+		self.refused(lambda: duplicate_quote(quote.name), "is blocked")
+
+	def test_a_draft_quote_is_not_submitted_once_blocked(self):
+		quote = self.quote(validity_in_days=30)
+		self.set(is_blocked=1)
+		self.refused(quote.submit, "is blocked")
+		self.assertEqual(frappe.db.get_value("Quote", quote.name, "docstatus"), 0)
+
+	def test_no_job_from_a_quote_once_blocked(self):
+		quote = self.quote(submit=True)
+		self.set(is_blocked=1)
+		job = make_operations_from_quote(quote.name)
+		job.scope_of_work = any_service_scope()
+		self.refused(job.insert, "is blocked")
+
+	def test_quote_over_the_limit_saves_and_submits_with_a_warning(self):
+		self.set(credit_limit_flcs=100)
+		quote = self.quote(validity_in_days=30)
+		self.assertIn("500.00, over the credit limit", self.warnings()[0]["message"])
+		frappe.clear_messages()
+		quote.submit()
+		self.assertEqual(quote.docstatus, 1)
+		self.assertEqual(len(self.warnings()), 1)
+
+	def test_quote_counts_vat_and_exchange_rate(self):
+		self.set(credit_limit_flcs=431)
+		item = {"item": self.item(), "rate": 100, "units": 1, "has_vat": 1, "currency": "USD", "ex_rate": 3.75}
+		make_quote(self.customer.name, items=[item])
+		self.assertIn("431.25", self.warnings()[0]["message"])
+
+	def test_a_quote_within_the_limit_is_quiet(self):
+		self.set(credit_limit_flcs=500)
+		self.quote()
+		self.assertFalse(self.warnings())
+
+	# -- The form's notice, before anything is saved
+
+	def test_notice_says_it_before_saving(self):
+		ask = lambda doctype="Operations", amount=500: customer_credit.credit_notice(doctype, self.customer.name, amount=amount)
+		self.assertEqual(ask(), {"blocked": None, "over_limit": None})
+		self.set(credit_limit_flcs=100)
+		self.assertIn("over the credit limit", ask()["over_limit"])
+		self.assertIn("over the credit limit", ask("Quote")["over_limit"])
+		self.assertIsNone(ask(amount=100)["over_limit"])
+		self.assertIsNone(ask("Sales Invoice")["over_limit"])
+		self.set(is_blocked=1)
+		for doctype in ("Operations", "Quote", "Sales Invoice"):
+			answer = ask(doctype)
+			self.assertIn("is blocked", answer["blocked"])
+			self.assertIsNone(answer["over_limit"])
+
+	def test_notice_needs_read_on_the_customer(self):
+		frappe.set_user("Guest")
+		with self.assertRaises(frappe.PermissionError):
+			customer_credit.credit_notice("Operations", self.customer.name)
