@@ -681,6 +681,22 @@ function apply_home_side(frm, fill = true) {
 	}
 }
 
+// A picked port brings its own country (H7). The fields' fetch only fills an
+// empty country, so a changed port kept the old one's. The server does the
+// same (Operations.set_port_countries).
+async function fill_port_country(frm, port_field, country_field) {
+	const port = frm.doc[port_field];
+	const side = home_side(frm);
+	if (port && frm.doc.docstatus === 0 && !(side && side.country === country_field)) {
+		const { message } = await frappe.db.get_value("Port", port, "country");
+		// Another port may have been picked while this one was looked up.
+		if (frm.doc[port_field] !== port) return;
+		const country = (message && message.country) || "";
+		if ((frm.doc[country_field] || "") !== country) await frm.set_value(country_field, country);
+	}
+	apply_home_side(frm);
+}
+
 frappe.ui.form.on("Operations", {
 	setup(frm) {
 		frm.set_query("port_of_destination", port_query("port_of_destination"));
@@ -693,9 +709,8 @@ frappe.ui.form.on("Operations", {
 		apply_home_side(frm, false);
 	},
 	job_type: (frm) => apply_home_side(frm),
-	// The ports fetch their country into these fields; put the home side back.
-	port_of_destination: (frm) => apply_home_side(frm),
-	port_of_loading: (frm) => apply_home_side(frm),
+	port_of_destination: (frm) => fill_port_country(frm, "port_of_destination", "destination_country"),
+	port_of_loading: (frm) => fill_port_country(frm, "port_of_loading", "loading_country"),
 });
 
 // Company is shown only when the site has more than one (R3-33).
