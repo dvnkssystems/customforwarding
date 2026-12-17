@@ -119,13 +119,24 @@ def update(doctype, *jobs):
 
 def settled_by_row(doctype, job, rows):
 	"""{cost row name: settled amount} over the job's submitted invoices."""
+	return _by_row(doctype, {job: rows}, settled_share)
+
+
+def billed_by_row(doctype, jobs):
+	"""{cost row name: billed amount}, paid or not (H13). jobs: {job: its
+	cost rows}, all read at once."""
+	return _by_row(doctype, jobs, lambda invoice: 1)
+
+
+def _by_row(doctype, jobs, share):
 	invoices = {
 		i.name: i
 		for i in frappe.get_all(
 			doctype,
-			filters={"operations": job, "docstatus": 1},
+			filters={"operations": ("in", list(jobs)), "docstatus": 1},
 			fields=[
 				"name",
+				"operations",
 				"company",
 				"outstanding_amount",
 				"party_account_currency",
@@ -142,20 +153,23 @@ def settled_by_row(doctype, job, rows):
 		filters={"parent": ("in", list(invoices)), "parenttype": doctype},
 		fields=["parent", "item_code", "cost_table", "base_net_amount"],
 	)
-	names = {r.name for r in rows}
+	names = {job: {r.name for r in rows} for job, rows in jobs.items()}
 	by_item = {}
-	for r in rows:
-		if r.item:
-			by_item.setdefault(r.item, r.name)
-	copies = _job_copies({line.cost_table for line in lines if line.cost_table} - names)
+	for job, rows in jobs.items():
+		for r in rows:
+			if r.item:
+				by_item.setdefault((job, r.item), r.name)
+	copies = _job_copies({line.cost_table for line in lines if line.cost_table} - set().union(*names.values()))
 
 	out = {}
 	for line in lines:
-		row = line.cost_table if line.cost_table in names else copies.get(line.cost_table)
-		if row not in names:
-			row = by_item.get(line.item_code)
+		invoice = invoices[line.parent]
+		job = invoice.operations
+		row = line.cost_table if line.cost_table in names[job] else copies.get(line.cost_table)
+		if row not in names[job]:
+			row = by_item.get((job, line.item_code))
 		if row:
-			out[row] = out.get(row, 0) + flt(line.base_net_amount) * settled_share(invoices[line.parent])
+			out[row] = out.get(row, 0) + flt(line.base_net_amount) * share(invoice)
 	return out
 
 
