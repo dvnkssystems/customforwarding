@@ -200,12 +200,13 @@ def make_quote_from_lead(source_name, target_doc=None):
 	for its customer once the lead was converted. Replaces ERPNext's
 	make_quotation through override_whitelisted_methods, so the desk and the
 	app both get it."""
-	from erpnext.crm.doctype.lead.lead import validate_lead_is_enabled
-
 	lead = frappe.get_doc("Lead", source_name)
 	lead.check_permission("read")
 	frappe.has_permission("Quote", "create", throw=True)
-	validate_lead_is_enabled(lead.name, "Quote")
+	# ERPNext's validate_lead_is_enabled is not in every v16 release (16.31
+	# lacks it), so the same check is made here.
+	if lead.get("disabled"):
+		frappe.throw(_("Lead {0} is disabled. Enable it to create a new {1}.").format(lead.name, _("Quote")))
 	quote = frappe.new_doc("Quote")
 	quote.date = nowdate()
 	customer = converted_customer(lead.name)
