@@ -72,6 +72,12 @@ def duplicate_quote(source_name):
 	copy.status = "Draft"
 	copy.date = nowdate()
 	copy.validity = add_days(copy.date, span)
+	# Lines with nothing on them are dropped; any other line is kept as it was
+	# and must be completed before the copy is saved again (H15).
+	copy.items = [r for r in copy.items if r.get("item") or flt(r.get("rate")) or (r.get("description") or "").strip()]
+	for i, row in enumerate(copy.items, 1):
+		row.idx = i
+	copy.flags.keep_charge_lines = True
 	copy.insert()
 	copy.add_comment("Info", _("Duplicated from expired quote {0}").format(source.name))
 	return copy.name

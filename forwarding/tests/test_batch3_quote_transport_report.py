@@ -100,15 +100,16 @@ class TestQuoteMode(Batch3Case):
 
 class TestQuoteRowsAndAccounts(Batch3Case):
 	# Item 13.
-	def test_a_row_without_item_saves_but_is_refused_on_submit(self):
-		# A draft may be unfinished: 272 rows on the client's draft quotes
-		# have no Item yet. Submit, which a job needs, refuses it naming the row.
+	def test_a_row_without_item_is_refused_naming_the_row(self):
+		# Saving refuses a row with no Item since H15 (QT260050); a draft saved
+		# before then is still refused on submit, naming the row.
 		item = other_item()
-		quote = make_quote(
-			CUSTOMER,
-			validity_in_days=10,
-			items=[{"item": item, "rate": 100, "units": 1}, {"description": "Handling", "rate": 50, "units": 1}],
-		)
+		rows = [{"item": item, "rate": 100, "units": 1}, {"description": "Handling", "rate": 50, "units": 1}]
+		with self.assertRaisesRegex(frappe.ValidationError, "Charge line 2"):
+			frappe.get_doc(
+				{"doctype": "Quote", "customer": CUSTOMER, "date": frappe.utils.nowdate(), "mode": "SEA", "items": rows}
+			).insert(ignore_permissions=True)
+		quote = make_quote(CUSTOMER, validity_in_days=10, items=rows)
 		with self.assertRaises(frappe.ValidationError) as raised:
 			quote.submit()
 		self.assertIn("row 2", str(raised.exception))

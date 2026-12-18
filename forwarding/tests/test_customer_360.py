@@ -77,16 +77,26 @@ def make_quote(customer, validity_in_days=None, submit=False, **values):
 		values["items"] = [
 			{"item": "Air Freight", **row} for row in (values.get("items") or [{"description": "Freight", "rate": 100, "units": 1}])
 		]
+	validity = add_days(nowdate(), validity_in_days) if validity_in_days is not None else None
+	expired = validity_in_days is not None and validity_in_days < 0
 	quote = frappe.get_doc(
 		{
 			"doctype": "Quote",
 			"customer": customer,
 			"date": nowdate(),
-			"validity": add_days(nowdate(), validity_in_days) if validity_in_days is not None else None,
+			"validity": None if expired else validity,
 			"mode": "SEA",
 			**values,
 		}
-	).insert(ignore_permissions=True)
+	)
+	# Rows a draft can no longer be saved with (H15) still make test data.
+	quote.flags.keep_charge_lines = True
+	quote.insert(ignore_permissions=True)
+	if expired:
+		# A quote that has expired since: a draft is no longer saved with a past
+		# validity (H15), so the date is moved back as time would have.
+		frappe.db.set_value("Quote", quote.name, {"date": min(quote.date, validity), "validity": validity})
+		quote.reload()
 	if submit:
 		quote.submit()
 	return quote

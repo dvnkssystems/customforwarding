@@ -372,11 +372,14 @@ class TestDuplicateQuote(P1TestCase):
 				"doctype": "Quote",
 				"customer": customer,
 				"mode": "SEA",
-				"date": add_days(nowdate(), -40),
-				"validity": add_days(nowdate(), -26),
+				"date": nowdate(),
 				"items": [{"description": "Ocean Freight", "rate": 100, "units": 1, "amount": 100}],
 			}
-		).insert(ignore_permissions=True)
+		)
+		# Saved before H15: a row with no Item, and a validity that has passed since.
+		old.flags.keep_charge_lines = True
+		old.insert(ignore_permissions=True)
+		frappe.db.set_value("Quote", old.name, {"date": add_days(nowdate(), -40), "validity": add_days(nowdate(), -26)})
 
 		name = duplicate_quote(old.name)
 		copy = frappe.get_doc("Quote", name)

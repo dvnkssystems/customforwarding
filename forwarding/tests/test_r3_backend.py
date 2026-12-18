@@ -348,7 +348,7 @@ QUOTE_ITEMS = [{"item": "Air Freight", "description": "Ocean freight", "rate": 1
 def quote(**values):
 	from frappe.utils import add_days, nowdate
 
-	return frappe.get_doc(
+	doc = frappe.get_doc(
 		{
 			"doctype": "Quote",
 			"date": nowdate(),
@@ -357,7 +357,10 @@ def quote(**values):
 			"items": [dict(r) for r in QUOTE_ITEMS],
 			**values,
 		}
-	).insert(ignore_permissions=True)
+	)
+	# Drafts saved before H15 may still have rows with no Item or no rate.
+	doc.flags.keep_charge_lines = True
+	return doc.insert(ignore_permissions=True)
 
 
 def a_lead():

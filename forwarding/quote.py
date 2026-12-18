@@ -35,6 +35,7 @@ def validate(doc, method=None):
 	set_party(doc)
 	set_mode(doc)
 	set_amounts(doc)
+	check_draft(doc)
 
 
 def set_mode(doc):
@@ -91,6 +92,50 @@ def set_amounts(doc):
 	doc.sub_total = flt(sub_total, 2)
 	doc.total_vat = flt(total_vat, 2)
 	doc.total = flt(sub_total + total_vat, 2)
+
+
+def check_draft(doc):
+	"""A draft is saved only with a validity that has not passed and with
+	charge lines that each have an Item and an amount (Simran, H15: QT260051
+	was valid until a date already gone with a SAR 0 line; QT260050 had a line
+	with no Item). Every problem is listed in one message.
+
+	Only drafts being saved: a submitted quote's validity is extended through
+	update-after-submit, which does not come here, and old quotes are still
+	read and printed as they are. Submitting has its own, stricter checks
+	(before_submit). A duplicate keeps its lines (doc.flags.keep_charge_lines)
+	so they are fixed on its first edit rather than refused when made.
+	"""
+	if doc.docstatus != 0 or frappe.flags.in_import or frappe.flags.in_patch or frappe.flags.in_migrate:
+		return
+	problems = []
+	if doc.get("validity"):
+		quote_day = getdate(doc.get("date") or nowdate())
+		if getdate(doc.validity) < quote_day:
+			problems.append(
+				_("Valid until ({0}) is before the quote date ({1}). Choose a later date.").format(
+					formatdate(doc.validity), formatdate(quote_day)
+				)
+			)
+		elif is_expired(doc.validity):
+			problems.append(
+				_("Valid until ({0}) has already passed. Choose today or a later date.").format(
+					formatdate(doc.validity)
+				)
+			)
+	if not doc.flags.keep_charge_lines:
+		for i, row in enumerate(doc.get("items") or [], 1):
+			line = row.get("idx") or i
+			if not row.get("item"):
+				problems.append(_("Charge line {0}: choose an Item, or remove the line.").format(line))
+			elif not flt(row.get("amount")):
+				problems.append(
+					_("Charge line {0} ({1}): the amount is 0. Enter a rate, or remove the line.").format(
+						line, row.get("description") or row.item
+					)
+				)
+	if problems:
+		frappe.throw("<br>".join(problems), title=_("Quote cannot be saved"))
 
 
 def set_status(doc, method=None):
