@@ -292,6 +292,30 @@ def default_expense_account(item, company=None):
 
 
 class Operations(Document):
+	def autoname(self):
+		"""Year from the job's Date, counted per year (forwarding.naming).
+
+		Only the likely name is set here: Frappe names a document before it
+		validates it, and a number drawn now would be spent by a save that then
+		fails. The number itself is drawn in db_insert, once the job is valid."""
+		from forwarding.naming import job_name_format, peek_job_name
+
+		pattern = job_name_format(self.doctype)
+		if not pattern:
+			return  # not the job-number format: Frappe names it as before
+		self.name = peek_job_name(self, pattern)
+		self.flags.job_number_pending = True
+
+	def db_insert(self, *args, **kwargs):
+		if self.flags.job_number_pending:
+			from forwarding.naming import take_job_name
+
+			self.flags.job_number_pending = False
+			self.name = take_job_name(self)
+			self.set_parent_in_children()
+			self.set_operation_id()
+		return super().db_insert(*args, **kwargs)
+
 	def before_insert(self):
 		self.set_default_cutoffs()
 		self.set_document_checklist()
