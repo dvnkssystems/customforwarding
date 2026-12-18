@@ -405,6 +405,8 @@ override_whitelisted_methods = {
 	# Uploads to freight records are private (R3-10).
 	"upload_file": "forwarding.private_files.upload_file",
 	"frappe.handler.upload_file": "forwarding.private_files.upload_file",
+	# Lead > Create > Quotation makes the app's Quote, not ERPNext's Quotation (R4).
+	"erpnext.crm.doctype.lead.lead.make_quotation": "forwarding.quote.make_quote_from_lead",
 }
 #
 # each overriding function accepts a `data` argument;
@@ -421,3 +423,9 @@ override_whitelisted_methods = {
 # ERPNext's Ledger Summary treats Sales Partner as a tree (forwarding/ledger_summary_fix.py).
 before_request = ["forwarding.ledger_summary_fix.apply"]
 before_job = ["forwarding.ledger_summary_fix.apply"]
+
+# ksa_compliance ships a Payment Entry field order that every migrate syncs
+# again after patches run, putting Reference No / Date back in the hidden
+# Tax Withholding section. Moving them once more after the migrate keeps them
+# beside the accounts (forwarding/patches/v1_0/r4_payment_reference_fields.py).
+after_migrate = ["forwarding.patches.v1_0.r4_payment_reference_fields.execute"]
