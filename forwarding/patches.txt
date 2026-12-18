@@ -109,3 +109,4 @@ forwarding.patches.v1_0.no_periodic_accounting_entry
 forwarding.patches.v1_0.r3_job_number_per_year
 forwarding.patches.v1_0.r3_quote_lead_picker
 forwarding.patches.v1_0.r3_print_amounts
+forwarding.patches.v1_0.r4_job_duplicate_no_copy

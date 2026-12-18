@@ -37,6 +37,52 @@ from forwarding.api.service_status import FLOWS, is_cancelled
 
 JOB = "Operations"
 ON_HOLD = "On Hold"
+
+# Per shipment: never carried onto a duplicate (H6), made no_copy by
+# patches.v1_0.r4_job_duplicate_no_copy. The app's Duplicate leaves out the
+# same fields (job360.js NOT_COPIED); Amend keeps them (amend_job).
+NOT_COPIED = (
+	# The job's own date: a duplicate starts today.
+	"date",
+	"posting_date",
+	# What actually happened to the source shipment.
+	"atd_date",
+	"atd_delay_reason",
+	"ata_date",
+	"ata_delay_reason",
+	# The quote it was made from.
+	"from_quotation",
+	# Its state.
+	"operations_status",
+	"hold_reason",
+	"billing_status",
+	"is_trashed",
+	# Its BL (H16: one BL, one shipment).
+	"awb_number",
+	"awb_date",
+	"house_number",
+	"bl_receive_date",
+	# Its customs events.
+	"docs_copy_received_date",
+	"original_docs_received_date",
+	"saber_certificate_date",
+	"bayan_no",
+	"bayan_date",
+	"do_no",
+	"do_date",
+	"clearance_date",
+	"demurrage_date",
+	"lab_submission_date",
+	"lab_undertaking_start_date",
+	"lab_cleared_status",
+	"lab_cleared_date",
+	"wh_shipment_received",
+	# Its own service records, which the job's save writes to.
+	"custom_clearance_id",
+	"freight",
+	"transportation",
+)
+
 INVOICES = ("Sales Invoice", "Purchase Invoice")
 # Linked by `operations`, and not submittable: one that exists is a live record.
 SERVICES = ("Transportation", "Custom Clearance")
@@ -251,8 +297,11 @@ def amend_job(job):
 			title=_("Cannot amend"),
 		)
 
-	# As the desk's Amend does: no_copy fields left out, the rest kept.
+	# no_copy fields left out (the Shipment Request link), the rest kept. An
+	# amendment is the same shipment: unlike a duplicate, it keeps its date,
+	# actual dates, quote, BL and customs events (r4_job_duplicate_no_copy).
 	copy = frappe.copy_doc(doc, ignore_no_copy=False)
+	copy.update({f: doc.get(f) for f in NOT_COPIED if doc.meta.has_field(f)})
 	copy.amended_from = job
 	copy.docstatus = 0
 	for row in copy.get_all_children():
