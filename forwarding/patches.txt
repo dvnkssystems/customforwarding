@@ -103,3 +103,5 @@ forwarding.patches.v1_0.job_request_links
 forwarding.patches.v1_0.disable_public_signup
 forwarding.patches.v1_0.quotes_not_quotations
 forwarding.patches.v1_0.freight_driver_to_driver
+forwarding.patches.v1_0.one_page_prints
+forwarding.patches.v1_0.quote_lead_label
