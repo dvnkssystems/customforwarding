@@ -55,7 +55,7 @@ from frappe.utils import date_diff, flt, get_datetime, getdate, nowdate
 
 from forwarding import party_360, party_documents, supplier_banners
 from forwarding.forwarding.doctype.party_alert_settings.party_alert_settings import get_settings
-from forwarding.job_events import supplier_cache_key
+from forwarding.job_events import remember_ranged_copy, supplier_cache_key
 from forwarding.party_360 import ADDRESS_FIELDS, CONTACT_FIELDS, default_company
 
 CACHE_SECONDS = 60
@@ -144,6 +144,7 @@ def get(supplier, from_date=None, to_date=None):
 	if payload is None:
 		payload = build(supplier, date_range)
 		frappe.cache.set_value(key, payload, expires_in_sec=CACHE_SECONDS)
+		remember_ranged_copy(supplier_cache_key(supplier), key)
 
 	return party_360.for_user(payload, "supplier", GUARDED)
 

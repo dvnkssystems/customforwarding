@@ -24,7 +24,7 @@ from frappe.query_builder.functions import Coalesce, Count
 from frappe.utils import add_days, cstr, flt, getdate, nowdate
 
 from forwarding import banners, customer_banners, party_360, party_documents
-from forwarding.job_events import customer_cache_key
+from forwarding.job_events import remember_ranged_copy, customer_cache_key
 from forwarding.party_360 import ADDRESS_FIELDS, CONTACT_FIELDS, default_company
 
 CACHE_SECONDS = 60
@@ -84,6 +84,7 @@ def get(customer, from_date=None, to_date=None):
 	if payload is None:
 		payload = build(customer, date_range)
 		frappe.cache.set_value(key, payload, expires_in_sec=CACHE_SECONDS)
+		remember_ranged_copy(customer_cache_key(customer), key)
 
 	return _for_user(payload)
 

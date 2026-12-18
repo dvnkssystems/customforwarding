@@ -2,6 +2,7 @@
 """Freight Job Statement: From Date and To Date each narrow the jobs on their
 own. From Date alone used to be ignored, so the report listed every job."""
 
+from datetime import date
 from unittest import TestCase
 from unittest.mock import patch
 
@@ -9,22 +10,32 @@ from forwarding.forwarding.report.freight_job_statement import freight_job_state
 
 
 class TestJobStatementDates(TestCase):
-	def date_condition(self, **filters):
-		with patch.object(report.frappe, "get_all", return_value=[]) as get_all:
+	def query(self, **filters):
+		"""(the SQL's job conditions, its values) for the filters."""
+		with patch.object(report.frappe.db, "sql", return_value=[]) as sql:
 			report.get_data(filters)
-		return get_all.call_args.kwargs["filters"].get("date")
+		query, values = sql.call_args.args[:2]
+		where = query.split("WHERE", 2)[-1].split("ORDER BY")[0] if query.count("WHERE") > 1 else ""
+		return where, values
 
 	def test_from_date_alone(self):
-		self.assertEqual(self.date_condition(from_date="2026-12-01"), [">=", "2026-12-01"])
+		where, values = self.query(from_date="2026-12-01")
+		self.assertIn("o.date >= %(from_date)s", where)
+		self.assertNotIn("to_date", where)
+		self.assertEqual(values["from_date"], date(2026, 12, 1))
 
 	def test_to_date_alone(self):
-		self.assertEqual(self.date_condition(to_date="2026-12-31"), ["<=", "2026-12-31"])
+		where, values = self.query(to_date="2026-12-31")
+		self.assertIn("o.date <= %(to_date)s", where)
+		self.assertNotIn("from_date", where)
+		self.assertEqual(values["to_date"], date(2026, 12, 31))
 
 	def test_both_dates(self):
-		self.assertEqual(
-			self.date_condition(from_date="2026-12-01", to_date="2026-12-31"),
-			["between", ["2026-12-01", "2026-12-31"]],
-		)
+		where, values = self.query(from_date="2026-12-01", to_date="2026-12-31")
+		self.assertIn("o.date >= %(from_date)s", where)
+		self.assertIn("o.date <= %(to_date)s", where)
 
 	def test_no_dates(self):
-		self.assertIsNone(self.date_condition(customer="Test Customer"))
+		where, values = self.query(customer="Test Customer")
+		self.assertNotIn("o.date", where)
+		self.assertEqual(values, {"customer": "Test Customer"})

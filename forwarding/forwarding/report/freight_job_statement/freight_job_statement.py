@@ -3,7 +3,7 @@
 
 import frappe
 from frappe import _
-from frappe.utils import flt
+from frappe.utils import flt, getdate
 
 
 def execute(filters=None):
@@ -26,38 +26,69 @@ def get_columns():
 
 
 def get_data(filters):
-	conds = {}
+	"""One row per job: its estimate sheet's income and cost (what was
+	received / paid on a line, else its rate / cost).
+
+	Opened with no filters it read every job and then each job's cost sheet in
+	a query of its own, and was still running after 45 s on Royal Eagle. The
+	sheet is now summed in the same query, and a statement needs a period or a
+	customer: the report's filters open on this month."""
+	from_date, to_date = filters.get("from_date"), filters.get("to_date")
+	if not (from_date or to_date or filters.get("customer")):
+		frappe.throw(_("Pick a From Date or To Date, or a Customer, to run the Freight Job Statement."))
+	if from_date and to_date and getdate(from_date) > getdate(to_date):
+		frappe.throw(_("From Date must be before To Date."))
+
+	conditions, values = [], {}
 	if filters.get("customer"):
-		conds["customer"] = filters["customer"]
+		conditions.append("o.customer = %(customer)s")
+		values["customer"] = filters["customer"]
 	if filters.get("branch"):
-		conds["branch"] = filters["branch"]
+		conditions.append("o.branch = %(branch)s")
+		values["branch"] = filters["branch"]
 	# Each date works on its own: From Date alone is "from then on", To Date
 	# alone "up to then". The print's Period line reads the same way.
-	from_date, to_date = filters.get("from_date"), filters.get("to_date")
-	if from_date and to_date:
-		conds["date"] = ["between", [from_date, to_date]]
-	elif from_date:
-		conds["date"] = [">=", from_date]
-	elif to_date:
-		conds["date"] = ["<=", to_date]
+	if from_date:
+		conditions.append("o.date >= %(from_date)s")
+		values["from_date"] = getdate(from_date)
+	if to_date:
+		conditions.append("o.date <= %(to_date)s")
+		values["to_date"] = getdate(to_date)
 
-	jobs = frappe.get_all(
-		"Operations", filters=conds,
-		fields=["name", "customer", "date", "mode_of_shipment", "awb_number", "billing_status"],
-		order_by="date desc",
+	jobs = frappe.db.sql(
+		"""
+		SELECT o.name, o.customer, o.date, o.mode_of_shipment, o.awb_number, o.billing_status,
+			COALESCE(sheet.income, 0) AS income, COALESCE(sheet.cost, 0) AS cost
+		FROM `tabOperations` o
+		LEFT JOIN (
+			SELECT ct.parent,
+				SUM(CASE WHEN IFNULL(ct.received_amount, 0) != 0 THEN ct.received_amount ELSE IFNULL(ct.rate, 0) END) AS income,
+				SUM(CASE WHEN IFNULL(ct.paid_amount, 0) != 0 THEN ct.paid_amount ELSE IFNULL(ct.cost, 0) END) AS cost
+			FROM `tabCost Table` ct
+			INNER JOIN `tabOperations` o ON o.name = ct.parent
+			WHERE ct.parenttype = 'Operations'{sheet_conditions}
+			GROUP BY ct.parent
+		) sheet ON sheet.parent = o.name
+		{where}
+		ORDER BY o.date DESC
+		""".format(
+			sheet_conditions="".join(" AND " + c for c in conditions),
+			where=("WHERE " + " AND ".join(conditions)) if conditions else "",
+		),
+		values,
+		as_dict=True,
 	)
-	data = []
-	for j in jobs:
-		rows = frappe.get_all(
-			"Cost Table", filters={"parent": j.name, "parenttype": "Operations"},
-			fields=["rate", "cost", "received_amount", "paid_amount"],
-		)
-		income = sum(flt(r.received_amount) or flt(r.rate) for r in rows)
-		cost = sum(flt(r.paid_amount) or flt(r.cost) for r in rows)
-		data.append({
-			"job": j.name, "customer": j.customer, "date": j.date,
-			"mode_of_shipment": j.mode_of_shipment, "awb_number": j.awb_number,
-			"income": income, "cost": cost, "balance": income - cost,
+	return [
+		{
+			"job": j.name,
+			"customer": j.customer,
+			"date": j.date,
+			"mode_of_shipment": j.mode_of_shipment,
+			"awb_number": j.awb_number,
+			"income": flt(j.income),
+			"cost": flt(j.cost),
+			"balance": flt(j.income) - flt(j.cost),
 			"billing_status": j.billing_status,
-		})
-	return data
+		}
+		for j in jobs
+	]

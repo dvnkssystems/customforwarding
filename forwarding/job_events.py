@@ -60,11 +60,34 @@ def clear_customer_cache(*customers):
 	_drop_again_after_commit(keys)
 
 
+# A party page's copies built for a date range (party_360.ranged_cache_key)
+# are listed in a set under the party's key, so clearing the party deletes
+# them by name. It used delete_keys, a KEYS scan of the whole Redis cache
+# (every site on the bench), run for each party on every save and again after
+# the commit: a dozen full scans to save one bill, each blocking Redis for
+# every other request while it ran (H19).
+RANGED_SUFFIX = "|ranges"
+# Longer than any copy lives (60 s), so no copy outlives its listing.
+RANGED_LIST_SECONDS = 24 * 60 * 60
+
+
+def remember_ranged_copy(key, ranged_key):
+	"""Note a date-range copy of a party page's cache, cached under ranged_key."""
+	if not ranged_key or ranged_key == key:
+		return
+	name = f"{key}{RANGED_SUFFIX}"
+	frappe.cache.sadd(name, ranged_key)
+	frappe.cache.expire(frappe.cache.make_key(name), RANGED_LIST_SECONDS)
+
+
+def _ranged_copies(key):
+	return [k.decode() if isinstance(k, bytes) else k for k in frappe.cache.smembers(f"{key}{RANGED_SUFFIX}") or ()]
+
+
 def _drop_party_keys(keys):
 	for key in keys:
-		frappe.cache.delete_value(key)
-		# Copies built for a date range (party_360.ranged_cache_key).
-		frappe.cache.delete_keys(f"{key}|")
+		copies = _ranged_copies(key)
+		frappe.cache.delete_value([key, *copies, f"{key}{RANGED_SUFFIX}"])
 
 
 def _drop_again_after_commit(keys):
