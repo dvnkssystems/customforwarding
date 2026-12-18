@@ -105,3 +105,5 @@ forwarding.patches.v1_0.quotes_not_quotations
 forwarding.patches.v1_0.freight_driver_to_driver
 forwarding.patches.v1_0.one_page_prints
 forwarding.patches.v1_0.quote_lead_label
+forwarding.patches.v1_0.r3_job_number_per_year
+forwarding.patches.v1_0.r3_quote_lead_picker

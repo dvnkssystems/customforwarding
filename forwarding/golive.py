@@ -24,6 +24,7 @@ import frappe
 
 from forwarding.patches.v1_0.ofs1_clean_start import remove
 from forwarding.patches.v1_0.ofs1_retest2 import SAMPLE_DRIVER, SAMPLE_PLATE
+from forwarding.naming import reset_job_counters
 from forwarding.patches.v1_0.ofs1_retest3 import reset_job_counter
 
 COMPANY = "ONE FREIGHT SERVICES COMPANY"
@@ -110,6 +111,7 @@ def _clean(dry_run):
 		frappe.db.sql("update `tabSeries` set current = %s where name = %s", (still, prefix))
 		print(f"Series {prefix}: next is {still + 1:04d}")
 	reset_job_counter()
+	reset_job_counters()
 	frappe.db.commit()
 
 	left = {dt: frappe.db.count(dt) for dt, _ in plan if frappe.db.count(dt)}
