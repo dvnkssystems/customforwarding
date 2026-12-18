@@ -423,3 +423,9 @@ override_whitelisted_methods = {
 # ERPNext's Ledger Summary treats Sales Partner as a tree (forwarding/ledger_summary_fix.py).
 before_request = ["forwarding.ledger_summary_fix.apply"]
 before_job = ["forwarding.ledger_summary_fix.apply"]
+
+# ksa_compliance ships a Payment Entry field order that every migrate syncs
+# again after patches run, putting Reference No / Date back in the hidden
+# Tax Withholding section. Moving them once more after the migrate keeps them
+# beside the accounts (forwarding/patches/v1_0/r4_payment_reference_fields.py).
+after_migrate = ["forwarding.patches.v1_0.r4_payment_reference_fields.execute"]
