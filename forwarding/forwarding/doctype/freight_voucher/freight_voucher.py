@@ -2,8 +2,9 @@
 # For license information, please see license.txt
 
 import frappe
+from frappe import _
 from frappe.model.document import Document
-from frappe.utils import flt
+from frappe.utils import cint, flt
 
 
 class FreightVoucher(Document):
@@ -15,6 +16,23 @@ class FreightVoucher(Document):
 		# The picker leaves cancelled jobs out; this covers every other way in.
 		if self.freight_job and frappe.db.get_value("Operations", self.freight_job, "docstatus") == 2:
 			frappe.throw(frappe._("Job {0} is cancelled. Choose another job.").format(frappe.bold(self.freight_job)))
+		self.validate_mode_of_payment()
+
+	def validate_mode_of_payment(self):
+		"""A voucher booked as a Payment Entry needs a Mode of Payment for its
+		Bank/Cash Account. Checked on save, so a voucher that cannot be
+		submitted is caught while it is still a draft (Simran, R4: "100 - Cash
+		In Hand" was offered, and submit failed)."""
+		if self.voucher_type not in self.RECEIVE + self.PAY or not self.bank_cash_account or not self.company:
+			return
+		if not account_modes(self.company, self.bank_cash_account):
+			frappe.throw(
+				_(
+					"{0} cannot be used for this voucher: no Mode of Payment has it as its account for {1}. "
+					"Choose another Bank/Cash Account, or set {0} as the default account of a Mode of Payment."
+				).format(frappe.bold(self.bank_cash_account), self.company),
+				title=_("No Mode of Payment"),
+			)
 
 	def before_save(self):
 		# flt: before_save runs ahead of Frappe's own numeric casting, so a client
@@ -103,12 +121,7 @@ class FreightVoucher(Document):
 	def _mode_of_payment(self):
 		"""The Mode of Payment whose default account, for this company, is the
 		voucher's Bank/Cash Account."""
-		modes = frappe.get_all(
-			"Mode of Payment Account",
-			filters={"company": self.company, "default_account": self.bank_cash_account, "parenttype": "Mode of Payment"},
-			pluck="parent",
-		)
-		enabled = [m for m in modes if frappe.db.get_value("Mode of Payment", m, "enabled")]
+		enabled = account_modes(self.company, self.bank_cash_account)
 		if not enabled:
 			frappe.throw(
 				frappe._(
@@ -140,6 +153,55 @@ class FreightVoucher(Document):
 				if doc.docstatus == 1:
 					doc.flags.ignore_permissions = True
 					doc.cancel()
+
+
+def account_modes(company, account):
+	"""The enabled Modes of Payment whose default account, for company, is account."""
+	modes = frappe.get_all(
+		"Mode of Payment Account",
+		filters={"company": company, "default_account": account, "parenttype": "Mode of Payment"},
+		pluck="parent",
+	)
+	return [m for m in modes if frappe.db.get_value("Mode of Payment", m, "enabled")]
+
+
+@frappe.whitelist()
+@frappe.validate_and_sanitize_search_inputs
+def bank_cash_accounts(doctype, txt, searchfield, start, page_len, filters):
+	"""Link query for a payment voucher's Bank/Cash Account: only accounts that
+	are the default account of an enabled Mode of Payment for the company, as
+	the Payment Entry it books needs one."""
+	frappe.has_permission("Account", "read", throw=True)
+	company = (filters or {}).get("company")
+	MoPAccount = frappe.qb.DocType("Mode of Payment Account")
+	Mode = frappe.qb.DocType("Mode of Payment")
+	query = (
+		frappe.qb.from_(MoPAccount)
+		.join(Mode)
+		.on(Mode.name == MoPAccount.parent)
+		.select(MoPAccount.default_account)
+		.distinct()
+		.where(MoPAccount.parenttype == "Mode of Payment")
+		.where(Mode.enabled == 1)
+		.where(MoPAccount.default_account.isnotnull())
+	)
+	if company:
+		query = query.where(MoPAccount.company == company)
+	accounts = [row[0] for row in query.run() if row[0]]
+	if not accounts:
+		return []
+	like = f"%{txt or ''}%"
+	# get_list: the user's own permissions on accounts still apply.
+	return frappe.get_list(
+		"Account",
+		filters=[["name", "in", accounts], ["is_group", "=", 0], ["disabled", "=", 0]],
+		or_filters=[["name", "like", like], ["account_name", "like", like]],
+		fields=["name", "account_type"],
+		order_by="name",
+		limit_start=cint(start),
+		limit_page_length=cint(page_len) or 20,
+		as_list=True,
+	)
 
 
 def payment_abb(payment_type, mode_type):

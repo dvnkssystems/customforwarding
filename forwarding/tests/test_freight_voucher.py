@@ -39,8 +39,15 @@ def make_mode_of_payment(account, mode_type="Cash"):
 
 
 def make(**values):
-	"""An unsaved CPV: pay a supplier 50 in the company's currency from cash."""
+	"""An unsaved CPV: pay a supplier 50 in the company's currency from cash.
+	The cash account is given a Mode of Payment when it has none: a payment
+	voucher's account must have one to be saved (R4)."""
+	from forwarding.forwarding.doctype.freight_voucher.freight_voucher import account_modes
+
 	company = default_company()
+	account = cash_account(company)
+	if not account_modes(company, account):
+		make_mode_of_payment(account)
 	return frappe.get_doc(
 		{
 			"doctype": "Freight Voucher",
@@ -51,7 +58,7 @@ def make(**values):
 			"amount": 50,
 			"currency": frappe.get_cached_value("Company", company, "default_currency"),
 			"exchange_rate": 1,
-			"bank_cash_account": cash_account(company),
+			"bank_cash_account": account,
 			**values,
 		}
 	)
@@ -76,14 +83,17 @@ class TestFreightVoucher(IntegrationTestCase):
 		self.assertEqual(voucher.local_amount, 50)
 
 	def test_submit_books_and_cancel_reverses(self):
+		from forwarding.forwarding.doctype.freight_voucher.freight_voucher import account_modes, payment_abb
+
 		voucher = make(exchange_rate="1").insert(ignore_permissions=True)
-		mode = make_mode_of_payment(voucher.bank_cash_account)
+		mode = account_modes(voucher.company, voucher.bank_cash_account)[0]
+		mode_type = frappe.db.get_value("Mode of Payment", mode, "type")
 		voucher.submit()
 		self.assertEqual(voucher.internal_voucher_type, "Payment Entry")
 		pe = frappe.get_doc("Payment Entry", voucher.internal_voucher)
 		self.assertEqual(
 			(pe.docstatus, pe.payment_type, pe.party, pe.paid_amount, pe.mode_of_payment, pe.type, pe.abb),
-			(1, "Pay", voucher.supplier, 50, mode.name, "Cash", "CPV"),
+			(1, "Pay", voucher.supplier, 50, mode, mode_type, payment_abb("Pay", mode_type)),
 		)
 		self.assertTrue(frappe.db.exists("GL Entry", {"voucher_no": pe.name, "is_cancelled": 0}))
 
@@ -93,7 +103,8 @@ class TestFreightVoucher(IntegrationTestCase):
 	def test_account_without_mode_of_payment_says_so(self):
 		voucher = make().insert(ignore_permissions=True)
 		frappe.db.delete("Mode of Payment Account", {"default_account": voucher.bank_cash_account})
-		with self.assertRaisesRegex(frappe.ValidationError, "No Mode of Payment uses"):
+		# Caught by validate, which submit runs first (R4).
+		with self.assertRaisesRegex(frappe.ValidationError, "no Mode of Payment has it"):
 			voucher.submit()
 
 	def test_naming_code(self):
