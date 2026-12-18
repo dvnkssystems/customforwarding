@@ -417,3 +417,6 @@ override_whitelisted_methods = {
 #
 # auto_cancel_exempted_doctypes = ["Auto Repeat"]
 
+# ERPNext's Ledger Summary treats Sales Partner as a tree (forwarding/ledger_summary_fix.py).
+before_request = ["forwarding.ledger_summary_fix.apply"]
+before_job = ["forwarding.ledger_summary_fix.apply"]
