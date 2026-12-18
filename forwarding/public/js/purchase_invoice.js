@@ -87,16 +87,30 @@
 
 	// Create → Debit Note on a submitted bill, as Credit Note is on a Sales
 	// Invoice: a draft return for all or part of it, opened for review.
+	// What an empty amount debits (forwarding.credit_note.default_amount): the
+	// whole bill, or only what is still owed once part of it is paid.
+	function debit_note_default(doc) {
+		const total = flt(doc.grand_total);
+		const owed = flt(doc.outstanding_amount);
+		return owed > 0.01 && owed < total - 0.01 ? owed : total;
+	}
+
 	function debit_note_dialog(frm) {
 		const total = flt(frm.doc.grand_total);
-		const shown = `${frm.doc.currency} ${total.toFixed(2)}`;
+		const money = (value) => `${frm.doc.currency} ${flt(value).toFixed(2)}`;
+		const shown = money(total);
+		const fallback = debit_note_default(frm.doc);
+		const empty_means =
+			fallback === total
+				? __("empty: the full {0}", [shown])
+				: __("empty: the {0} still owed of {1}", [money(fallback), shown]);
 		const dialog = new frappe.ui.Dialog({
 			title: __("Debit Note for {0}", [frm.doc.name]),
 			fields: [
 				{
 					fieldname: "amount",
 					fieldtype: "Currency",
-					label: __("Amount to debit, incl. VAT (empty: the full {0})", [shown]),
+					label: __("Amount to debit, incl. VAT ({0})", [empty_means]),
 				},
 				{ fieldname: "reason", fieldtype: "Small Text", label: __("Reason (kept in Remarks)"), reqd: 1 },
 			],

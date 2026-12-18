@@ -42,10 +42,18 @@ class DirectPayment(Document):
 			)
 
 	def fill_accounts(self):
-		"""Each charge's expense account, where the item has none of its own."""
+		"""Each charge's expense account, where the item has none of its own,
+		and the cash or bank account of a paid-from line left without one."""
 		for row in self.shipping_payment_request_details:
 			if not row.account:
 				row.account = expense_account(row.item, row.project, self.company)
+		paid_from = None
+		for row in self.account:
+			if not row.account and flt(row.credit_amount) and not flt(row.debit_amount):
+				paid_from = paid_from or paid_from_account(
+					self.company, self.voucher_type, [r.shipment_payment_request for r in self.shipping_payment]
+				)
+				row.account = paid_from
 
 	def set_totals(self):
 		self.amt = flt(sum(flt(row.amount) for row in self.shipping_payment_request_details), 2)
@@ -118,3 +126,22 @@ def expense_account(item, job, company):
 		if account and frappe.get_cached_value("Account", account, "company") == company:
 			return account
 	return None
+
+
+@frappe.whitelist()
+def paid_from_account(company, voucher_type=None, requests=None):
+	"""The account a Direct Payment is paid from: the Default Credit Account
+	of the first request picked that has one, else the company's default Cash
+	account, or its default Bank account for a Bank Entry. A blank Voucher Type
+	is a cash payment, as the naming series (CDP) already takes it."""
+	if isinstance(requests, str):
+		requests = frappe.parse_json(requests)
+	frappe.has_permission("Direct Payment", "read", throw=True)
+	for request in [r for r in requests or [] if r]:
+		account = frappe.db.get_value("Shipment Payment Request", request, "credit_account")
+		if account and frappe.get_cached_value("Account", account, "company") == company:
+			return account
+	if not company:
+		return None
+	field = "default_bank_account" if voucher_type == "Bank Entry" else "default_cash_account"
+	return frappe.get_cached_value("Company", company, field)

@@ -242,6 +242,20 @@ def clear_payment_party_cache(doc, method=None):
 		parties = [(r.party_type, r.party) for r in doc.get("accounts") or []]
 	clear_customer_cache(*[p for t, p in parties if t == "Customer"])
 	clear_supplier_cache(*[p for t, p in parties if t == "Supplier"])
+	if doc.doctype == "Payment Entry":
+		for project in {doc.get("project"), _previous(doc, "project")}:
+			clear_job_cache(*project_jobs(project))
+
+
+def project_jobs(project):
+	"""The jobs whose Project this is: the one it names, else the job it is
+	named after (Operations.ensure_project)."""
+	if not project:
+		return []
+	jobs = frappe.get_all("Operations", filters={"project": project}, pluck="name")
+	if not jobs and frappe.db.exists("Operations", project):
+		jobs = [project]
+	return jobs
 
 
 def on_payment_change(doc, method=None):

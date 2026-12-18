@@ -2,7 +2,7 @@
 // For license information, please see license.txt
 
 // Picking a Shipment Payment Request adds the line it is paid from, for the
-// same amount, so only the cash or bank account is left to choose (C5). The
+// same amount, from the cash or bank account it is most likely paid from (C5). The
 // totals are worked out here before the site's own check compares them: that
 // script read an empty amount as "not a number" and refused a balanced payment.
 (() => {
@@ -21,14 +21,34 @@
 	// After the site's own handlers for the same event, which write the totals too.
 	const set_totals_after = (frm) => setTimeout(() => !frm.doc.docstatus && set_totals(frm), 0);
 
-	async function request_account(frm) {
-		for (const row of frm.doc.shipping_payment || []) {
-			if (!row.shipment_payment_request) continue;
-			const r = await frappe.db.get_value("Shipment Payment Request", row.shipment_payment_request, "credit_account");
-			const value = r && r.message !== undefined ? r.message : r;
-			if (value && value.credit_account) return value.credit_account;
-		}
-		return null;
+	// The request's Default Credit Account, else the company's Cash account
+	// (its Bank account for a Bank Entry): requests carry no account of their
+	// own on these sites, so the line was left blank for the user to pick.
+	async function paid_from_account(frm) {
+		if (!frm.doc.company) return null;
+		const r = await frappe.call({
+			method: "forwarding.forwarding.doctype.direct_payment.direct_payment.paid_from_account",
+			args: {
+				company: frm.doc.company,
+				voucher_type: frm.doc.voucher_type || null,
+				requests: (frm.doc.shipping_payment || []).map((row) => row.shipment_payment_request).filter(Boolean),
+			},
+		});
+		return (r && r.message !== undefined ? r.message : r) || null;
+	}
+
+	// Fill the paid-from line's account, or move it to the new default when
+	// the one there is still the default filled earlier.
+	async function fill_paid_from(frm) {
+		const rows = frm.doc.account || [];
+		if (frm.doc.docstatus || rows.length !== 1) return;
+		const row = rows[0];
+		if (row.account && row.account !== frm.__paid_from_account) return;
+		const account = await paid_from_account(frm);
+		if (!account || row.account === account) return;
+		row.account = account;
+		frm.__paid_from_account = account;
+		frm.refresh_field("account");
 	}
 
 	// The paid-from line follows the requests' amount until it is edited.
@@ -37,10 +57,9 @@
 		const amount = sum(frm.doc.shipping_payment_request_details, "amount");
 		const rows = frm.doc.account || [];
 		if (amount && !rows.length) {
-			const row = frm.add_child("account", { credit_amount: amount, cost_center: frm.doc.cost_center || null });
+			frm.add_child("account", { credit_amount: amount, cost_center: frm.doc.cost_center || null });
 			frm.__paid_from = amount;
-			const account = await request_account(frm);
-			if (account && row && !row.account) row.account = account;
+			await fill_paid_from(frm);
 		} else if (rows.length === 1 && frm.__paid_from && flt(rows[0].credit_amount) === frm.__paid_from) {
 			rows[0].credit_amount = amount;
 			frm.__paid_from = amount;
@@ -51,6 +70,8 @@
 
 	frappe.ui.form.on("Direct Payment", {
 		amt: (frm) => paid_from_line(frm),
+		voucher_type: (frm) => fill_paid_from(frm),
+		company: (frm) => fill_paid_from(frm),
 		validate: (frm) => set_totals(frm),
 	});
 

@@ -33,9 +33,9 @@ def credited_total(invoice, exclude=None):
 
 @frappe.whitelist()
 def make_credit_note(source_name, reason, amount=None):
-	"""A draft credit note against source_name for its whole amount, or for
-	amount (incl. VAT). Returns the draft's name; it is submitted from its form
-	like any invoice."""
+	"""A draft credit note against source_name for amount (incl. VAT), else
+	for what is still owed on it (default_amount). Returns the draft's name;
+	it is submitted from its form like any invoice."""
 	from erpnext.accounts.doctype.sales_invoice.sales_invoice import make_sales_return
 
 	source, reason, amount = _checked("Sales Invoice", source_name, reason, amount, _("credit note"))
@@ -87,7 +87,7 @@ def _checked(doctype, source_name, reason, amount, label):
 		)
 
 	total = flt(source.grand_total)
-	amount = flt(amount) or total
+	amount = flt(amount) or default_amount(source)
 	if amount <= 0 or amount > total + TOLERANCE:
 		frappe.throw(
 			_("The {0} can be up to {1}, the invoice's total.").format(
@@ -96,6 +96,15 @@ def _checked(doctype, source_name, reason, amount, label):
 			title=_("Amount too high"),
 		)
 	return source, reason, amount
+
+
+def default_amount(source):
+	"""What a note left without an amount is for: the whole invoice, or, once
+	part of it is paid, only what is still owed. A fully paid invoice is
+	returned whole; the note's amount is then refunded or allocated."""
+	total = flt(source.grand_total)
+	outstanding = flt(source.outstanding_amount)
+	return outstanding if TOLERANCE < outstanding < total - TOLERANCE else total
 
 
 def _scaled(note, source, amount):
