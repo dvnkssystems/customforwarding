@@ -77,6 +77,20 @@ def duplicate_quote(source_name):
 	return copy.name
 
 
+def _charge_from_quote(source, target, source_parent=None):
+	"""A quote row becomes an estimate row (R3-44): its Item, Est.
+	Selling = the row's Amount and Est. Cost = its Est. Cost Amount, both
+	in company currency. Item Name is the Item's name; a row with no Item
+	(older quotes) keeps its description there."""
+	target.rate = flt(source.amount) or flt(source.rate) * flt(source.units or 1) * flt(source.get("ex_rate") or 1)
+	target.cost = flt(source.get("cost_amount")) or flt(source.get("est_cost")) * flt(source.units or 1) * flt(
+		source.get("ex_rate") or 1
+	)
+	target.item = source.get("item") or None
+	item_name = frappe.db.get_value("Item", target.item, "item_name") if target.item else None
+	target.item_name = item_name or (source.description or "").strip()
+
+
 @frappe.whitelist()
 def make_operations_from_quote(source_name, target_doc=None):
 	"""Map a Quote onto a new, unsaved Operations document.
@@ -87,19 +101,6 @@ def make_operations_from_quote(source_name, target_doc=None):
 	assert_can_make_job(source_name)
 	# The quote's Customer bills the job; a prospect is converted first (R3-43).
 	customer = job_customer(frappe.get_doc("Quote", source_name))
-
-	def update_item(source, target, source_parent):
-		"""A quote row becomes an estimate row (R3-44): its Item, Est.
-		Selling = the row's Amount and Est. Cost = its Est. Cost Amount, both
-		in company currency. Item Name is the Item's name; a row with no Item
-		(older quotes) keeps its description there."""
-		target.rate = flt(source.amount) or flt(source.rate) * flt(source.units or 1) * flt(source.get("ex_rate") or 1)
-		target.cost = flt(source.get("cost_amount")) or flt(source.get("est_cost")) * flt(source.units or 1) * flt(
-			source.get("ex_rate") or 1
-		)
-		target.item = source.get("item") or None
-		item_name = frappe.db.get_value("Item", target.item, "item_name") if target.item else None
-		target.item_name = item_name or (source.description or "").strip()
 
 	def postprocess(source, target):
 		target.customer = customer
@@ -159,7 +160,7 @@ def make_operations_from_quote(source_name, target_doc=None):
 			},
 			"Quote Item": {
 				"doctype": "Cost Table",
-				"postprocess": update_item,
+				"postprocess": _charge_from_quote,
 			},
 			# Same multi-select as the job (R3-45).
 			"Job Scope Of Work": {"doctype": "Job Scope Of Work"},
@@ -167,6 +168,35 @@ def make_operations_from_quote(source_name, target_doc=None):
 		target_doc,
 		postprocess,
 	)
+
+
+@frappe.whitelist()
+def add_quote_charges(source_name, target_doc):
+	"""Job > Get items from quotation: the quote's charges added to the job's
+	estimate, below the rows already there. Nothing else on the job changes.
+	Comes back unsaved, like every mapped document."""
+	from forwarding.quote import assert_can_make_job, job_customer
+
+	assert_can_make_job(source_name)
+	quote = frappe.get_doc("Quote", source_name)
+	quote.check_permission("read")
+	job = frappe.get_doc(frappe.parse_json(target_doc))
+	if job.docstatus != 0:
+		frappe.throw(_("Charges can be added only while the job is a draft."))
+	if job.get("from_quotation") == quote.name:
+		frappe.throw(_("The charges of quote {0} are already on this job.").format(frappe.bold(quote.name)))
+	customer = job_customer(quote)
+	if job.get("customer") and job.customer != customer:
+		frappe.throw(_("Quote {0} is for another customer ({1}).").format(frappe.bold(quote.name), customer))
+
+	kept = [r for r in job.get("cost_table") or [] if r.get("item") or r.get("item_name") or flt(r.cost) or flt(r.rate)]
+	job.set("cost_table", kept)
+	for row in quote.get("items") or []:
+		_charge_from_quote(row, job.append("cost_table", {}))
+	if not job.get("from_quotation"):
+		job.from_quotation = quote.name
+	job.set_cost_accounts()
+	return job
 
 
 SAUDI_ARABIA = "Saudi Arabia"

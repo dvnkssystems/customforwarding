@@ -101,3 +101,11 @@ forwarding.patches.v1_0.direct_payment_requests
 forwarding.patches.v1_0.quote_prints_customer
 forwarding.patches.v1_0.job_request_links
 forwarding.patches.v1_0.disable_public_signup
+forwarding.patches.v1_0.quotes_not_quotations
+forwarding.patches.v1_0.freight_driver_to_driver
+forwarding.patches.v1_0.one_page_prints
+forwarding.patches.v1_0.quote_lead_label
+forwarding.patches.v1_0.no_periodic_accounting_entry
+forwarding.patches.v1_0.r3_job_number_per_year
+forwarding.patches.v1_0.r3_quote_lead_picker
+forwarding.patches.v1_0.r3_print_amounts

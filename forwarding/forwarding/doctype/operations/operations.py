@@ -292,6 +292,30 @@ def default_expense_account(item, company=None):
 
 
 class Operations(Document):
+	def autoname(self):
+		"""Year from the job's Date, counted per year (forwarding.naming).
+
+		Only the likely name is set here: Frappe names a document before it
+		validates it, and a number drawn now would be spent by a save that then
+		fails. The number itself is drawn in db_insert, once the job is valid."""
+		from forwarding.naming import job_name_format, peek_job_name
+
+		pattern = job_name_format(self.doctype)
+		if not pattern:
+			return  # not the job-number format: Frappe names it as before
+		self.name = peek_job_name(self, pattern)
+		self.flags.job_number_pending = True
+
+	def db_insert(self, *args, **kwargs):
+		if self.flags.job_number_pending:
+			from forwarding.naming import take_job_name
+
+			self.flags.job_number_pending = False
+			self.name = take_job_name(self)
+			self.set_parent_in_children()
+			self.set_operation_id()
+		return super().db_insert(*args, **kwargs)
+
 	def before_insert(self):
 		self.set_default_cutoffs()
 		self.set_document_checklist()
@@ -1177,6 +1201,8 @@ def make_sales_invoice(source_name, target_doc=None, ignore_permissions=False):
 
 @frappe.whitelist()
 def make_purchase_invoice(source_name, target_doc=None, ignore_permissions=False):
+	from forwarding.job_bill import bill_in_supplier_currency, estimate_supplier
+
 	# Only a submitted job is invoiced (R3-03); the invoice's validate says so too.
 	from forwarding.invoice_guard import assert_job_submitted
 
@@ -1187,7 +1213,7 @@ def make_purchase_invoice(source_name, target_doc=None, ignore_permissions=False
 		#Get the advance paid Journal Entries in Purchase Invoice Advance
 		if target.get("allocate_advances_automatically"):
 			target.set_advances()
-		# A job names no supplier, so ERPNext filled in the company's default
+		# With no supplier known, ERPNext filled in the company's default
 		# payable. Left there it outlived the choice of a USD supplier, and the
 		# bill was refused (C7). The supplier brings its own account.
 		if not target.supplier:
@@ -1198,6 +1224,11 @@ def make_purchase_invoice(source_name, target_doc=None, ignore_permissions=False
 		target.ignore_pricing_rule = 1
 		target.flags.ignore_permissions = True
 		_invoice_from_today(target)
+		# The estimate's supplier, when its rows name just one.
+		if not target.supplier:
+			target.supplier = estimate_supplier(source)
+			if target.supplier:
+				bill_in_supplier_currency(target)
 		target.run_method("set_missing_values")
 		target.run_method("calculate_taxes_and_totals")
 

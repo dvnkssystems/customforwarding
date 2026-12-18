@@ -108,7 +108,7 @@ def set_party(doc):
 	shown in lists and on the print."""
 	if doc.get("quote_to") == PROSPECT:
 		if not doc.get("lead"):
-			frappe.throw(_("Value missing for {0}: {1}").format(_("Quote"), _("Prospect")), frappe.MandatoryError)
+			frappe.throw(_("Value missing for {0}: {1}").format(_("Quote"), _("Lead")), frappe.MandatoryError)
 		doc.customer = None
 		lead = frappe.db.get_value("Lead", doc.lead, ["company_name", "lead_name"], as_dict=True) or {}
 		doc.party_name = lead.get("company_name") or lead.get("lead_name") or doc.lead
@@ -131,7 +131,7 @@ def job_customer(quote):
 		name = quote.get("party_name") or quote.get("lead")
 		frappe.throw(
 			_("Convert {0} to a customer first, then create the job.").format(frappe.bold(name)),
-			title=_("Prospect not a customer yet"),
+			title=_("Lead not a customer yet"),
 		)
 	return customer
 

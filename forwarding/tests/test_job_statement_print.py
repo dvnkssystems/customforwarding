@@ -58,6 +58,25 @@ class TestJobStatementPrint(IntegrationTestCase):
 		self.assertIn("All Customers", html)
 		self.assertIn(">Customer<", html)
 
+	def heads(self, columns):
+		import re
+
+		with patch(EXECUTE, return_value=([], rows(self.customer.name))):
+			html = job_statement.get_html(frappe.as_json({"customer": self.customer.name}), columns=columns)["html"]
+		return re.findall(r"<th[^>]*>([^<]*)</th>", html), re.sub(r"\s+", " ", html.split('class="total"')[1])
+
+	def test_only_the_picked_columns_print(self):
+		heads, total = self.heads('["balance", "job", "customer"]')
+		self.assertEqual(heads, ["#", "Job", "Customer", "Balance"])
+		self.assertIn('<td colspan="2">Total (2 jobs)</td>', total)
+		self.assertIn("600.00", total)
+		self.assertNotIn("4,300.00", total)
+		# Amounts first: "Total" moves beside them.
+		heads, total = self.heads('["income", "billing_status"]')
+		self.assertEqual(heads, ["#", "Income", "Billing Status"])
+		self.assertIn("<td>Total</td>", total)
+		self.assertRaisesRegex(frappe.ValidationError, "at least one column", self.heads, '["nope"]')
+
 	def test_pdf(self):
 		with patch(EXECUTE, return_value=([], rows(self.customer.name))):
 			job_statement.download_pdf(frappe.as_json({"customer": self.customer.name}), "Portrait")

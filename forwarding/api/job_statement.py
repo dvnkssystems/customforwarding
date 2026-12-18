@@ -28,6 +28,19 @@ from forwarding.print_letterhead import company_letterhead
 REPORT = "Freight Job Statement"
 TEMPLATE = "forwarding/templates/freight_job_statement.html"
 ORIENTATIONS = ("Portrait", "Landscape")
+MONEY = ("income", "cost", "balance")
+# The report's columns, in its order: fieldname -> heading.
+COLUMNS = {
+	"job": "Job",
+	"customer": "Customer",
+	"date": "Date",
+	"mode_of_shipment": "Mode",
+	"awb_number": "AWB/BL",
+	"income": "Income",
+	"cost": "Cost",
+	"balance": "Balance",
+	"billing_status": "Billing Status",
+}
 
 
 def _filters(filters):
@@ -43,17 +56,18 @@ def _check():
 
 
 @frappe.whitelist()
-def get_html(filters=None, orientation=None):
-	"""{"html": the printable statement}, for the browser's print dialog."""
+def get_html(filters=None, orientation=None, columns=None):
+	"""{"html": the printable statement}, for the browser's print dialog.
+	columns: the fieldnames picked to print; all of them when not given."""
 	_check()
-	return {"html": render(build(_filters(filters)), orientation)}
+	return {"html": render(build(_filters(filters), columns), orientation)}
 
 
 @frappe.whitelist(methods=["GET", "POST"])
-def download_pdf(filters=None, orientation=None, inline=0):
+def download_pdf(filters=None, orientation=None, inline=0, columns=None):
 	"""The statement as a PDF. inline=1 opens it in the browser instead."""
 	_check()
-	statement = build(_filters(filters))
+	statement = build(_filters(filters), columns)
 	frappe.local.response.filename = file_name(statement)
 	frappe.local.response.filecontent = pdf(statement, orientation)
 	frappe.local.response.type = "pdf" if cint(inline) else "download"
@@ -62,14 +76,27 @@ def download_pdf(filters=None, orientation=None, inline=0):
 # -- Building ----------------------------------------------------------------------
 
 
-def build(filters):
+def _printed_columns(picked, filters):
+	"""[{fieldname, label, money}] to print: those picked, else all of them,
+	without Customer when the statement is for one (it is named at the top)."""
+	picked = frappe.parse_json(picked) if isinstance(picked, str) else picked
+	if picked:
+		names = [f for f in COLUMNS if f in picked]
+		if not names:
+			frappe.throw(_("Pick at least one column to print."))
+	else:
+		names = [f for f in COLUMNS if f != "customer" or not filters.get("customer")]
+	return [frappe._dict(fieldname=f, label=_(COLUMNS[f]), money=f in MONEY) for f in names]
+
+
+def build(filters, columns=None):
 	from forwarding.forwarding.report.freight_job_statement.freight_job_statement import execute
 
 	_columns, rows = execute(filters)
 	company = default_company()
 	currency = frappe.get_cached_value("Company", company, "default_currency") if company else None
 
-	totals = {k: flt(sum(flt(r.get(k)) for r in rows), 2) for k in ("income", "cost", "balance")}
+	totals = {k: flt(sum(flt(r.get(k)) for r in rows), 2) for k in MONEY}
 	return frappe._dict(
 		company=company,
 		currency=currency,
@@ -79,6 +106,7 @@ def build(filters):
 		from_date=filters.get("from_date"),
 		to_date=filters.get("to_date"),
 		rows=rows,
+		columns=_printed_columns(columns, filters),
 		totals=totals,
 		printed_on=now_datetime(),
 		printed_by=frappe.utils.get_fullname(frappe.session.user),

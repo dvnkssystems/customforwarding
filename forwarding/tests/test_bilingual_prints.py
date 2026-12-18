@@ -143,7 +143,7 @@ class TestInvoiceShipment(IntegrationTestCase):
 		with patch("frappe.get_all", return_value=many):
 			c = invoice_print.invoice_containers("J-1")
 		self.assertEqual(len(c.listed), invoice_print.MAX_LISTED_CONTAINERS)
-		self.assertEqual(c.more, 46 - invoice_print.MAX_LISTED_CONTAINERS)
+		self.assertEqual((c.more, c.total), (48 - invoice_print.MAX_LISTED_CONTAINERS, 48))
 		self.assertEqual(c.summary, "45 × 40' GP, 3 × 20' GP")
 
 	def test_air_job_prints_the_flight(self):
@@ -159,7 +159,7 @@ class TestInvoiceShipment(IntegrationTestCase):
 			carrier="MSC AURORA / 245E",
 			pol="Shanghai Port (CNSHA)",
 			pod="Jeddah Islamic Port (SAJED)",
-			containers=frappe._dict(listed=["MSCU4821356 – 40' GP"], more=0, summary=""),
+			containers=frappe._dict(listed=["MSCU4821356 – 40' GP"], more=0, total=1, summary=""),
 		)
 		with patch.object(invoice_print, "invoice_shipment", return_value=shipment), patch.object(
 			invoice_print, "company_stamp", return_value="/files/stamp.png"
@@ -170,6 +170,29 @@ class TestInvoiceShipment(IntegrationTestCase):
 			"MSCU4821356 – 40' GP", "Containers (1)", "/files/stamp.png",
 		):
 			self.assertIn(text, html)
+
+	def test_every_page_of_a_long_invoice_is_numbered(self):
+		import io
+		import re
+
+		from pypdf import PdfReader
+
+		from forwarding.print_pdf import download_pdf
+
+		si = make_invoice()
+		for n in range(40):
+			si.append("items", {"item_code": "Clearance", "item_name": "Clearance", "qty": 1, "rate": 1, "amount": 1, "net_amount": 1, "name": f"x{n}"})
+		# Stylesheets and images need a running web server; the text does not.
+		bare = lambda html: re.sub(r"<(?:img|link)[^>]*>|<script[^>]*src=[^>]*></script>", "", html)
+		for fmt in ("Bilingual Tax Invoice", "Freight Tax Invoice"):
+			frappe.local.form_dict = frappe._dict()
+			with patch("forwarding.print_pdf.validate_print_permission"), patch("frappe.utils.pdf.scrub_urls", bare):
+				download_pdf("Sales Invoice", si.name, format=fmt, doc=si, no_letterhead=1)
+			pages = PdfReader(io.BytesIO(frappe.local.response.filecontent)).pages
+			self.assertGreater(len(pages), 1)
+			for n, page in enumerate(pages, 1):
+				text = " ".join(page.extract_text().split())
+				self.assertIn(f"{si.name} | Page {n} of {len(pages)}", text)
 
 	def test_no_shipment_box_without_a_job(self):
 		html = frappe.get_print("Sales Invoice", "x", "Bilingual Tax Invoice", doc=make_invoice(), no_letterhead=1)

@@ -31,8 +31,15 @@ def get_data(filters):
 		conds["customer"] = filters["customer"]
 	if filters.get("branch"):
 		conds["branch"] = filters["branch"]
-	if filters.get("from_date") and filters.get("to_date"):
-		conds["date"] = ["between", [filters["from_date"], filters["to_date"]]]
+	# Each date works on its own: From Date alone is "from then on", To Date
+	# alone "up to then". The print's Period line reads the same way.
+	from_date, to_date = filters.get("from_date"), filters.get("to_date")
+	if from_date and to_date:
+		conds["date"] = ["between", [from_date, to_date]]
+	elif from_date:
+		conds["date"] = [">=", from_date]
+	elif to_date:
+		conds["date"] = ["<=", to_date]
 
 	jobs = frappe.get_all(
 		"Operations", filters=conds,

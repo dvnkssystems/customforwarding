@@ -85,8 +85,67 @@
 		if (r && r.message) await frm.set_value("conversion_rate", r.message);
 	}
 
+	// Create → Debit Note on a submitted bill, as Credit Note is on a Sales
+	// Invoice: a draft return for all or part of it, opened for review.
+	// What an empty amount debits (forwarding.credit_note.default_amount): the
+	// whole bill, or only what is still owed once part of it is paid.
+	function debit_note_default(doc) {
+		const total = flt(doc.grand_total);
+		const owed = flt(doc.outstanding_amount);
+		return owed > 0.01 && owed < total - 0.01 ? owed : total;
+	}
+
+	function debit_note_dialog(frm) {
+		const total = flt(frm.doc.grand_total);
+		const money = (value) => `${frm.doc.currency} ${flt(value).toFixed(2)}`;
+		const shown = money(total);
+		const fallback = debit_note_default(frm.doc);
+		const empty_means =
+			fallback === total
+				? __("empty: the full {0}", [shown])
+				: __("empty: the {0} still owed of {1}", [money(fallback), shown]);
+		const dialog = new frappe.ui.Dialog({
+			title: __("Debit Note for {0}", [frm.doc.name]),
+			fields: [
+				{
+					fieldname: "amount",
+					fieldtype: "Currency",
+					label: __("Amount to debit, incl. VAT ({0})", [empty_means]),
+				},
+				{ fieldname: "reason", fieldtype: "Small Text", label: __("Reason (kept in Remarks)"), reqd: 1 },
+			],
+			primary_action_label: __("Create Debit Note"),
+			async primary_action(values) {
+				const amount = flt(values.amount);
+				if (amount < 0 || amount > total) {
+					frappe.msgprint(__("Enter an amount up to {0}.", [shown]));
+					return;
+				}
+				let r;
+				try {
+					r = await frappe.call({
+						method: "forwarding.credit_note.make_debit_note",
+						args: { source_name: frm.doc.name, reason: values.reason, amount: amount || null },
+						freeze: true,
+					});
+				} catch (e) {
+					// The desk has already shown the server's message; the app throws an Error.
+					if (e instanceof Error) frappe.msgprint(e.message);
+					return;
+				}
+				dialog.hide();
+				const name = r && r.message !== undefined ? r.message : r;
+				if (name) frappe.set_route("Form", "Purchase Invoice", name);
+			},
+		});
+		dialog.show();
+	}
+
 	frappe.ui.form.on("Purchase Invoice", {
 		refresh(frm) {
+			if (frm.doc.docstatus === 1 && !frm.doc.is_return) {
+				frm.add_custom_button(__("Debit Note"), () => debit_note_dialog(frm), __("Create"));
+			}
 			if (frm.is_new() && frm.doc.supplier && !frm.doc.currency) bill_party_details(frm);
 		},
 		supplier: (frm) => bill_party_details(frm, true),

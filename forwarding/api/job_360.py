@@ -637,6 +637,7 @@ def _charges(doc, linked, children):
 		return {
 			"item": r.item,
 			"item_name": r.item_name,
+			"supplier": r.get("supplier") or None,
 			"cost": flt(r.cost),
 			"rate": flt(r.rate),
 			"amount": flt(r.cost),
@@ -705,6 +706,7 @@ def _invoices(job):
 		*_payments_against("Sales Invoice", [s.name for s in si]),
 		*_payments_against("Purchase Invoice", [p.name for p in pi]),
 	]
+	payments += _payments_for_project(job, {r.name for r in payments})
 	payments.sort(key=lambda r: (r.posting_date, r.name))
 	return {"sales": si, "purchase": pi, "payments": payments}
 
@@ -733,6 +735,25 @@ def _payments_against(doctype, invoices):
 		.groupby(pe.name, pe.posting_date, pe.paid_amount, pe.payment_type, pe.docstatus, ref.reference_name)
 		.run(as_dict=True)
 	)
+
+
+def _payments_for_project(job, listed):
+	"""Payments booked to the job's Project that settle none of its invoices:
+	a Freight Voucher's, or an advance not yet matched to a bill. They carry
+	the job by its Project only, so the reference query above missed them."""
+	from forwarding.purchase_invoice import job_dimensions
+
+	project = job_dimensions(job, None).get("project")
+	if not project:
+		return []
+	rows = frappe.get_all(
+		"Payment Entry",
+		filters={"project": project, "docstatus": ["<", 2]},
+		fields=["name", "posting_date", "paid_amount", "payment_type", "docstatus"],
+	)
+	return [
+		frappe._dict(r, against_invoice=None, allocated_amount=None) for r in rows if r.name not in listed
+	]
 
 
 def _units(doc):

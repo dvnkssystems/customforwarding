@@ -76,3 +76,13 @@ def refuse_cancelled_job(doc):
 			_("Job {0} is cancelled. A {1} cannot be added to it.").format(frappe.bold(doc.operations), _(doc.doctype)),
 			title=_("Job cancelled"),
 		)
+
+
+def require_items(doc, method=None):
+	"""An invoice with no lines is refused in plain words: ERPNext's own
+	validate failed on it with "bad operand type for abs()" (Simran, 17 Dec)."""
+	if not any(row.get("item_code") or row.get("item_name") for row in doc.get("items") or []):
+		frappe.throw(
+			_("Add at least one item to {0} before saving it.").format(_(doc.doctype)),
+			title=_("No items"),
+		)

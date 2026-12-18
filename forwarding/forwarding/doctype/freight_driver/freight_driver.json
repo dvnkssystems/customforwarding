@@ -15,7 +15,8 @@
   "iqama_no",
   "iqama_expiry",
   "sb_link",
-  "linked_employee"
+  "linked_employee",
+  "driver"
  ],
  "fields": [
   {
@@ -72,11 +73,20 @@
    "fieldtype": "Link",
    "label": "Linked Employee",
    "options": "Employee"
+  },
+  {
+   "fieldname": "driver",
+   "fieldtype": "Link",
+   "label": "Driver (Delivery Trip)",
+   "options": "Driver",
+   "read_only": 1,
+   "no_copy": 1,
+   "description": "Kept in step on save, so Delivery Trip can pick this driver."
   }
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-06-15 00:00:00.000000",
+ "modified": "2026-12-18 10:00:00.000000",
  "modified_by": "Administrator",
  "module": "Forwarding",
  "name": "Freight Driver",
