@@ -114,6 +114,7 @@ class TestCacheClearedAfterCommit(IntegrationTestCase):
 		# A read that rebuilt the cache before the commit...
 		frappe.cache.set_value(key, {"stale": 1})
 		frappe.cache.set_value(f"{key}|2026-01-01|", {"stale": 1})
+		job_events.remember_ranged_copy(key, f"{key}|2026-01-01|")
 		frappe.db.after_commit.run()
 		self.assertIsNone(frappe.cache.get_value(key))
 		self.assertIsNone(frappe.cache.get_value(f"{key}|2026-01-01|"))
