@@ -108,3 +108,4 @@ forwarding.patches.v1_0.quote_lead_label
 forwarding.patches.v1_0.no_periodic_accounting_entry
 forwarding.patches.v1_0.r3_job_number_per_year
 forwarding.patches.v1_0.r3_quote_lead_picker
+forwarding.patches.v1_0.r3_print_amounts

@@ -103,6 +103,7 @@ jinja = {
 		"forwarding.pod_print.get_pod_context",
 		"forwarding.pod_print.port_label",
 		"forwarding.quote_print.quote_money",
+		"forwarding.quote_print.print_qty",
 		"forwarding.quote_print.quote_vat_label",
 		"forwarding.transport_print.get_transport_order_context",
 		"forwarding.print_letterhead.letterhead_company",
