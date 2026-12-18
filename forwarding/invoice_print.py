@@ -344,10 +344,27 @@ def get_tax_invoice_context(doc):
 		discount=doc.get("discount_amount") or 0,
 		total_vat=doc.total_taxes_and_charges,
 		grand_total=grand_total,
+		home=company_currency_totals(doc),
 		words_en=doc.get("in_words") or money_in_words(grand_total, doc.currency),
 		words_ar=amount_in_words_ar(grand_total, doc.currency),
 		qr=zatca_qr(doc, seller_name, seller_tax_id),
 		**(draft_title(doc) if doc.docstatus == 0 else invoice_title(doc, customer_tax_id)),
+	)
+
+
+def company_currency_totals(doc):
+	"""The totals in the company's currency for an invoice in another one, or
+	None. ZATCA needs the VAT of a foreign-currency tax invoice stated in SAR."""
+	home = frappe.get_cached_value("Company", doc.company, "default_currency")
+	if not home or not doc.get("currency") or doc.currency == home:
+		return None
+	rounded = doc.get("base_rounded_total") if not doc.get("disable_rounded_total") else 0
+	return frappe._dict(
+		currency=home,
+		rate="%g" % flt(doc.conversion_rate, 6),
+		net_total=doc.base_net_total,
+		total_vat=doc.base_total_taxes_and_charges,
+		grand_total=rounded or doc.base_grand_total,
 	)
 
 

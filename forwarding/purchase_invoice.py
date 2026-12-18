@@ -34,6 +34,7 @@ def fill_from_job(doc, method=None):
 		for row in rows:
 			if row.get("project") and frappe.db.exists("Operations", row.project):
 				row.project = None
+		branch_from_party(doc)
 		# With no job, the Branch is the Cost Center's (A-02 retest).
 		for row in rows:
 			if row.meta.has_field("branch") and not row.get("branch"):
@@ -44,6 +45,30 @@ def fill_from_job(doc, method=None):
 		for field, value in dimensions.items():
 			if value and row.meta.has_field(field):
 				row.set(field, value)
+
+
+def branch_from_party(doc):
+	"""A new invoice with no job, branch or cost center takes its customer's or
+	supplier's Branch and that branch's Cost Center. Its lines had the
+	company's default, Riyadh, for a Jeddah customer (Simran, 17 Dec). A line
+	with any other cost center was set by the user and is kept."""
+	if not doc.is_new() or doc.get("branch") or doc.get("cost_center") or not doc.meta.has_field("branch"):
+		return
+	party_type = "Customer" if doc.doctype == "Sales Invoice" else "Supplier"
+	party = doc.get(party_type.lower())
+	if not party or not frappe.get_meta(party_type).has_field("branch"):
+		return
+	branch = frappe.db.get_value(party_type, party, "branch")
+	cost_center = frappe.db.get_value("Branch", branch, "cost_center") if branch else None
+	if not cost_center or frappe.db.get_value("Cost Center", cost_center, "company") != doc.company:
+		return
+	doc.branch, doc.cost_center = branch, cost_center
+	default = frappe.get_cached_value("Company", doc.company, "cost_center")
+	for row in doc.get("items") or []:
+		if row.get("cost_center") in (None, "", default):
+			row.cost_center = cost_center
+			if row.meta.has_field("branch"):
+				row.branch = branch
 
 
 def branch_for_cost_center(cost_center):

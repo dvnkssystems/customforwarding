@@ -22,10 +22,26 @@ class FreightVoucher(Document):
 		# repetition: 50 * "1" is fifty 1s, and the save failed with
 		# "Out of range value for column 'local_amount'" (ONE Freight, Dec 2026).
 		self.local_amount = flt(self.amount) * (flt(self.exchange_rate) or 1)
-		if self.party_type == "Customer":
-			self.party = self.customer or self.party
-		elif self.party_type == "Supplier":
-			self.party = self.supplier or self.party
+		self.sync_party()
+
+	def sync_party(self):
+		"""Party and the Customer / Supplier field are the same thing: filling
+		either is enough. When both are filled and differ, the one just changed
+		wins, else Customer / Supplier."""
+		if self.party_type not in ("Customer", "Supplier"):
+			return
+		field = self.party_type.lower()
+		before = self.get_doc_before_save()
+		if (
+			before
+			and self.party
+			and before.party_type == self.party_type
+			and before.party != self.party
+			and before.get(field) == self.get(field)
+		):
+			self.set(field, self.party)
+		self.party = self.get(field) or self.party
+		self.set(field, self.party)
 
 	def on_submit(self):
 		if self.voucher_type in self.RECEIVE + self.PAY:
@@ -72,7 +88,12 @@ class FreightVoucher(Document):
 		pe.type = frappe.db.get_value("Mode of Payment", pe.mode_of_payment, "type")
 		pe.abb = payment_abb(pe.payment_type, pe.type)
 		if self.freight_job:
-			pe.branch = frappe.db.get_value("Operations", self.freight_job, "branch")
+			# The job's Project is what lists the payment on the job.
+			from forwarding.purchase_invoice import job_dimensions
+
+			for field, value in job_dimensions(self.freight_job, self.company).items():
+				if value and pe.meta.has_field(field):
+					pe.set(field, value)
 		pe.flags.ignore_permissions = True
 		pe.insert()
 		pe.submit()
