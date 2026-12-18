@@ -405,6 +405,8 @@ override_whitelisted_methods = {
 	# Uploads to freight records are private (R3-10).
 	"upload_file": "forwarding.private_files.upload_file",
 	"frappe.handler.upload_file": "forwarding.private_files.upload_file",
+	# Lead > Create > Quotation makes the app's Quote, not ERPNext's Quotation (R4).
+	"erpnext.crm.doctype.lead.lead.make_quotation": "forwarding.quote.make_quote_from_lead",
 }
 #
 # each overriding function accepts a `data` argument;
