@@ -143,6 +143,7 @@ fixtures = [
 doc_events = {
 	"Sales Invoice": {
 		"before_validate": [
+			"forwarding.invoice_guard.require_items",
 			"forwarding.purchase_invoice.fill_from_job",
 			"forwarding.invoice_currency.fill_exchange_rate",
 			"forwarding.purchase_invoice.due_from_credit_period",
@@ -184,6 +185,7 @@ doc_events = {
     "Purchase Invoice": {
 		"before_insert": "forwarding.purchase_invoice.branch_for_naming",
 		"before_validate": [
+			"forwarding.invoice_guard.require_items",
 			"forwarding.purchase_invoice.fill_from_job",
 			"forwarding.invoice_currency.fill_exchange_rate",
 			"forwarding.party_accounts.credit_to_in_bill_currency",
