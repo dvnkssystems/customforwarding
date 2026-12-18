@@ -8,8 +8,24 @@
 	const money = (value, currency) =>
 		typeof format_currency === "function" ? format_currency(value, currency) : `${currency} ${flt(value).toFixed(2)}`;
 
+	// What an empty amount returns (forwarding.credit_note.default_amount):
+	// the whole invoice, or only what is still owed once part of it is paid.
+	function note_default(doc) {
+		const total = flt(doc.grand_total);
+		const owed = flt(doc.outstanding_amount);
+		return owed > 0.01 && owed < total - 0.01 ? owed : total;
+	}
+
+	function empty_means(doc, shown) {
+		const amount = note_default(doc);
+		return amount === flt(doc.grand_total)
+			? __("empty: the full {0}", [shown(amount)])
+			: __("empty: the {0} still owed of {1}", [shown(amount), shown(doc.grand_total)]);
+	}
+
 	function credit_note_dialog(frm) {
 		const total = flt(frm.doc.grand_total);
+		const shown = (value) => money(value, frm.doc.currency);
 		const dialog = new frappe.ui.Dialog({
 			title: __("Credit Note for {0}", [frm.doc.name]),
 			// Two fields only: the app's dialog has no depends_on or descriptions,
@@ -18,7 +34,7 @@
 				{
 					fieldname: "amount",
 					fieldtype: "Currency",
-					label: __("Amount to credit, incl. VAT (empty: the full {0})", [money(total, frm.doc.currency)]),
+					label: __("Amount to credit, incl. VAT ({0})", [empty_means(frm.doc, shown)]),
 				},
 				{
 					fieldname: "reason",
@@ -30,7 +46,6 @@
 			primary_action_label: __("Create Credit Note"),
 			async primary_action(values) {
 				const amount = flt(values.amount);
-				const partial = amount > 0 && amount < total;
 				if (amount < 0 || amount > total) {
 					frappe.msgprint(__("Enter an amount up to {0}.", [money(total, frm.doc.currency)]));
 					return;
@@ -39,7 +54,7 @@
 				try {
 					r = await frappe.call({
 						method: "forwarding.credit_note.make_credit_note",
-						args: { source_name: frm.doc.name, reason: values.reason, amount: partial ? amount : null },
+						args: { source_name: frm.doc.name, reason: values.reason, amount: amount || null },
 						freeze: true,
 					});
 				} catch (e) {

@@ -22,6 +22,12 @@ def quote_money(value, currency=None):
 	return f"{currency or ''} {fmt_money(flt(value))}".strip()
 
 
+def print_qty(value):
+	"""A quantity without needless decimals: 1 prints "1", 2.5 prints "2.5"."""
+	text = f"{flt(value, 6):.6f}".rstrip("0").rstrip(".")
+	return "0" if text in ("", "-0") else text
+
+
 def quote_vat_label(doc):
 	"""The VAT line as charged: "VAT @ 15%", "VAT @ 0%", or, when only some
 	lines carry VAT, "VAT @ 15% on taxable items"."""

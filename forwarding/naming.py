@@ -3,9 +3,12 @@
 """Auto-generate CU-/SU- party codes (separate from the primary name series),
 and the short Transportation / Custom Clearance numbers."""
 
+import re
+
 import frappe
 from frappe import _
 from frappe.model.naming import make_autoname
+from frappe.utils import cint, cstr, getdate, nowdate
 
 
 def set_customer_code(doc, method=None):
@@ -76,3 +79,131 @@ def service_name(doctype, prefix, job):
 		if not frappe.db.exists(doctype, base + suffix):
 			return base + suffix
 	frappe.throw(_("No free {0} number left for job {1}").format(doctype, job))
+
+
+# ── Job numbers: the year from the job's date, the count restarting each year ──
+#
+# Operations is named format:{branch_abb}-{job_type_abb}-{mos_abb}-{YY}-{#####}.
+# Frappe fills {YY} from the day the job is saved and counts {#####} in the
+# series row named "" (blank), which every DocType named format:...{#...}
+# shares, so the count never restarted. A job dated 5 Jan 2027 but saved in
+# 2026 was numbered 26, and the number was drawn before validation, so a save
+# that failed could still leave the count one higher.
+#
+# Here the year is the job's own Date, each year has its own counter (still
+# shared by every branch, job type and mode), and the number is drawn only
+# once the job has passed validation, right before its row is written.
+
+BRACED = re.compile(r"\{([^{}]+)\}")
+DATE_PARTS = {"YY": "%y", "YYYY": "%Y", "MM": "%m", "DD": "%d"}
+
+
+def job_name_format(doctype="Operations"):
+	"""The DocType's format autoname, without "format:"; None for any other
+	kind of naming (a site that changed it is left to Frappe)."""
+	autoname = frappe.get_meta(doctype).autoname or ""
+	if not autoname.lower().startswith("format:") or not re.search(r"\{#+\}", autoname):
+		return None
+	return autoname.split(":", 1)[1]
+
+
+def job_date(doc):
+	return getdate(doc.get("date") or doc.get("posting_date") or nowdate())
+
+
+def job_counter_key(year):
+	"""The series row counting one year's jobs, e.g. "Operations 2027"."""
+	return f"Operations {cint(year)}"
+
+
+def _digits(pattern):
+	return len(re.search(r"\{(#+)\}", pattern).group(1))
+
+
+def build_job_name(doc, number, pattern=None):
+	"""The job's name for counter value `number`: J-IM-S-27-00001."""
+	pattern = pattern or job_name_format(doc.doctype)
+	date = job_date(doc)
+
+	def part(match):
+		key = match.group(1)
+		if key.startswith("#"):
+			return ("%0" + str(len(key)) + "d") % cint(number)
+		if key in DATE_PARTS:
+			return date.strftime(DATE_PARTS[key])
+		return cstr(doc.get(key)).strip()
+
+	return BRACED.sub(part, pattern)
+
+
+def highest_job_number(year, doctype="Operations", pattern=None):
+	"""The highest number any job named for `year` carries (0 if none):
+	a year's counter never starts below a number already in use."""
+	pattern = pattern or job_name_format(doctype)
+	if not pattern:
+		return 0
+	date = getdate(f"{cint(year)}-01-01")
+	regex = ""
+	for index, chunk in enumerate(BRACED.split(pattern)):
+		if index % 2 == 0:
+			regex += re.escape(chunk)
+		elif chunk.startswith("#"):
+			regex += r"(\d+)"
+		elif chunk in DATE_PARTS and chunk not in ("MM", "DD"):
+			regex += re.escape(date.strftime(DATE_PARTS[chunk]))
+		else:
+			regex += r".*?"
+	# An amended job carries "-1", "-2"... after its number.
+	matcher = re.compile("^" + regex + r"(?:-\d+)?$", re.IGNORECASE)
+	highest = 0
+	for name in frappe.get_all(doctype, pluck="name"):
+		match = matcher.match(cstr(name))
+		if match:
+			highest = max(highest, cint(match.group(1)))
+	return highest
+
+
+def ensure_job_counter(year, start=None):
+	"""Create the year's counter if it is not there yet, at `start` or else
+	at the highest number already used for that year."""
+	key = job_counter_key(year)
+	if frappe.db.sql("select 1 from `tabSeries` where name = %s", key):
+		return key
+	if start is None:
+		start = highest_job_number(year)
+	# Two first jobs of a year saved at once: the second insert is ignored.
+	frappe.db.sql("insert ignore into `tabSeries` (`name`, `current`) values (%s, %s)", (key, cint(start)))
+	return key
+
+
+def peek_job_name(doc, pattern=None):
+	"""The name the job will most likely get, without drawing a number."""
+	pattern = pattern or job_name_format(doc.doctype)
+	year = job_date(doc).year
+	current = frappe.db.sql("select current from `tabSeries` where name = %s", job_counter_key(year))
+	current = cint(current[0][0]) if current else highest_job_number(year, doc.doctype, pattern)
+	return build_job_name(doc, current + 1, pattern)
+
+
+def take_job_name(doc, pattern=None):
+	"""Draw the next number from the job's year counter (locking it until
+	this request commits or rolls back) and return the name it makes."""
+	from frappe.model.naming import getseries
+
+	pattern = pattern or job_name_format(doc.doctype)
+	key = ensure_job_counter(job_date(doc).year)
+	number = getseries(key, _digits(pattern))
+	return build_job_name(doc, number, pattern)
+
+
+def reset_job_counters():
+	"""Each year's job counter back down to the highest number a job of that
+	year still carries (golive's clean start), never up."""
+	for key, current in frappe.db.sql("select name, current from `tabSeries` where name like 'Operations %%'"):
+		year = key.split(" ", 1)[1]
+		if not year.isdigit():
+			continue
+		highest = highest_job_number(int(year))
+		if cint(current) > highest:
+			frappe.db.sql("update `tabSeries` set current = %s where name = %s", (highest, key))
+			print(f"Job numbering {year}: next job is {highest + 1:05d}")
