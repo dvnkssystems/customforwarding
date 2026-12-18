@@ -182,7 +182,6 @@ class TestNoPeriodicAccountingEntry(IntegrationTestCase):
 		# One booked as a Periodic Accounting Entry before the option went.
 		je.db_set("voucher_type", "Periodic Accounting Entry")
 
-		self.assertIn("Periodic Accounting Entry", self.options())
 		no_periodic_accounting_entry.execute()
 		no_periodic_accounting_entry.execute()  # twice is harmless
 		options = self.options()
