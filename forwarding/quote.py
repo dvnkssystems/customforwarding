@@ -219,3 +219,94 @@ def make_quote_from_lead(source_name, target_doc=None):
 		quote.lead = lead.name
 		quote.party_name = lead.company_name or lead.lead_name or lead.name
 	return quote
+
+
+def _quote_for_customer(quote, customer):
+	quote.quote_to = "Customer"
+	quote.customer = customer
+	quote.lead = None
+	quote.party_name = frappe.db.get_value("Customer", customer, "customer_name") or customer
+
+
+def _quote_for_lead(quote, lead):
+	"""The lead's customer once it was converted, else the lead as a prospect."""
+	customer = converted_customer(lead)
+	if customer:
+		_quote_for_customer(quote, customer)
+		return
+	values = frappe.db.get_value("Lead", lead, ["company_name", "lead_name"], as_dict=True) or {}
+	quote.quote_to = PROSPECT
+	quote.lead = lead
+	quote.customer = None
+	quote.party_name = values.get("company_name") or values.get("lead_name") or lead
+
+
+def _prospect_party(prospect):
+	"""(customer, lead) for an ERPNext Prospect: the customer made from it,
+	else its first lead."""
+	customer = frappe.db.get_value("Customer", {"prospect_name": prospect, "disabled": 0}, "name")
+	if customer:
+		return customer, None
+	lead = frappe.db.get_value(
+		"Prospect Lead", {"parent": prospect, "parenttype": "Prospect"}, "lead", order_by="idx asc"
+	)
+	return None, lead
+
+
+@frappe.whitelist()
+def make_quote_from_opportunity(source_name, target_doc=None):
+	"""Opportunity > Create > Quote (H14): the app's own Quote for the
+	opportunity's party, as Lead > Create > Quotation makes one. For a
+	Customer, that customer; for a Lead, its customer once converted, else the
+	lead as a prospect; for an ERPNext Prospect, the customer made from it,
+	else its first lead. Quote has no Company field, so the company is not
+	carried (it is set where a Quote has one).
+
+	Replaces ERPNext's Opportunity make_quotation through
+	override_whitelisted_methods, so the desk's Create > Quotation makes it
+	too. A call that merges into a document already open (ERPNext
+	Quotation's Get Items From > Opportunity passes target_doc) still gets
+	ERPNext's own Quotation."""
+	if target_doc:
+		from erpnext.crm.doctype.opportunity.opportunity import make_quotation
+
+		return make_quotation(source_name, target_doc)
+
+	opportunity = frappe.get_doc("Opportunity", source_name)
+	opportunity.check_permission("read")
+	frappe.has_permission("Quote", "create", throw=True)
+
+	quote = frappe.new_doc("Quote")
+	quote.date = nowdate()
+	party_type, party = opportunity.get("opportunity_from"), opportunity.get("party_name")
+	if party_type == "Customer" and party:
+		_quote_for_customer(quote, party)
+	elif party_type == "Lead" and party:
+		if frappe.db.get_value("Lead", party, "disabled"):
+			frappe.throw(_("Lead {0} is disabled. Enable it to create a new {1}.").format(party, _("Quote")))
+		_quote_for_lead(quote, party)
+	elif party_type == PROSPECT and party:
+		customer, lead = _prospect_party(party)
+		if customer:
+			_quote_for_customer(quote, customer)
+		elif lead:
+			_quote_for_lead(quote, lead)
+		else:
+			frappe.throw(
+				_("Prospect {0} has no lead or customer yet. Add a lead to it, or convert it to a customer, then create the quote.").format(
+					frappe.bold(party)
+				),
+				title=_("No party for the quote"),
+			)
+	else:
+		frappe.throw(
+			_("Opportunity {0} has no customer or lead. Set Opportunity From and Party first.").format(
+				frappe.bold(opportunity.name)
+			),
+			title=_("No party for the quote"),
+		)
+	if quote.meta.has_field("company") and opportunity.get("company"):
+		quote.company = opportunity.company
+	if quote.meta.has_field("opportunity"):
+		quote.opportunity = opportunity.name
+	return quote

@@ -407,6 +407,8 @@ override_whitelisted_methods = {
 	"frappe.handler.upload_file": "forwarding.private_files.upload_file",
 	# Lead > Create > Quotation makes the app's Quote, not ERPNext's Quotation (R4).
 	"erpnext.crm.doctype.lead.lead.make_quotation": "forwarding.quote.make_quote_from_lead",
+	# Opportunity > Create > Quotation makes it too (H14).
+	"erpnext.crm.doctype.opportunity.opportunity.make_quotation": "forwarding.quote.make_quote_from_opportunity",
 }
 #
 # each overriding function accepts a `data` argument;
