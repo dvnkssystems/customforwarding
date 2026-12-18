@@ -9,6 +9,13 @@ invoice DocTypes, so it holds for every path that saves one -- the desk, the
 Vue app, frappe.client and the make_* mappers -- and on submit too, since
 submit runs validate.
 
+No new Sales Invoice is raised on a job that is On Hold (H5): the hold is
+there to stop the work, billing included. The job's make_sales_invoice says
+so before the form opens, and the invoice's validate refuses a new one (or one
+moved onto the held job). An invoice already linked before the hold still
+saves and submits; Purchase Invoices are not held, since suppliers' bills
+still arrive.
+
 A Transportation or Custom Clearance may be opened on a draft job, but not on
 a cancelled one (H10).
 
@@ -59,11 +66,36 @@ def assert_job_submitted(job, doctype, lock=False):
 	frappe.throw(job_not_submitted_message(job, doctype, docstatus), title=_("Job not submitted"))
 
 
+ON_HOLD = "On Hold"
+
+
+def assert_job_not_on_hold(job, doctype="Sales Invoice"):
+	"""Throw when `job` is On Hold, naming the job and its hold reason."""
+	if not job:
+		return
+	held = frappe.db.get_value("Operations", job, ["operations_status", "hold_reason"], as_dict=True)
+	if not held or held.operations_status != ON_HOLD:
+		return
+	reason = (held.hold_reason or "").strip()
+	if reason:
+		message = _("Job {0} is on hold ({1}). Resume the job before raising a {2} against it.").format(
+			frappe.bold(job), reason, _(doctype)
+		)
+	else:
+		message = _("Job {0} is on hold. Resume the job before raising a {1} against it.").format(
+			frappe.bold(job), _(doctype)
+		)
+	frappe.throw(message, title=_("Job on hold"))
+
+
 def validate(doc, method=None):
 	"""validate on Sales Invoice / Purchase Invoice."""
 	if _skip() or doc.doctype not in INVOICE_DOCTYPES:
 		return
-	assert_job_submitted(doc.get("operations"), doc.doctype, lock=newly_linked(doc))
+	linking = newly_linked(doc)
+	assert_job_submitted(doc.get("operations"), doc.doctype, lock=linking)
+	if linking and doc.doctype == "Sales Invoice":
+		assert_job_not_on_hold(doc.operations, doc.doctype)
 
 
 def refuse_cancelled_job(doc):

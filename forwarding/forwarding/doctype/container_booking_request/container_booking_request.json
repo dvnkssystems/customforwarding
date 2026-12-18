@@ -6,6 +6,8 @@
  "editable_grid": 1,
  "engine": "InnoDB",
  "field_order": [
+  "operations",
+  "customer",
   "request_status",
   "shipping_line",
   "loading_country",
@@ -21,6 +23,28 @@
   "voyage_number"
  ],
  "fields": [
+  {
+   "fieldname": "operations",
+   "fieldtype": "Link",
+   "label": "Job",
+   "options": "Operations",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "search_index": 1,
+   "mandatory_depends_on": "eval:doc.__islocal",
+   "description": "The job this booking is for."
+  },
+  {
+   "fieldname": "customer",
+   "fieldtype": "Link",
+   "label": "Customer",
+   "options": "Customer",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "fetch_from": "operations.customer",
+   "fetch_if_empty": 1,
+   "mandatory_depends_on": "eval:doc.__islocal"
+  },
   {
    "fieldname": "loading_country",
    "fieldtype": "Link",
@@ -100,7 +124,7 @@
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2021-03-27 15:03:41.383803",
+ "modified": "2026-12-18 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Forwarding",
  "name": "Container Booking Request",
@@ -121,5 +145,6 @@
  ],
  "sort_field": "modified",
  "sort_order": "DESC",
- "track_changes": 1
+ "track_changes": 1,
+ "search_fields": "operations,customer"
 }

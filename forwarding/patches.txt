@@ -115,3 +115,4 @@ forwarding.patches.v1_0.r4_job_duplicate_no_copy
 forwarding.patches.v1_0.r4_quote_print_units
 forwarding.patches.v1_0.r5_job_duplicate_no_copy
 forwarding.patches.v1_0.r6_quote_company_header
+forwarding.patches.v1_0.r6_hide_stock_pod_menu

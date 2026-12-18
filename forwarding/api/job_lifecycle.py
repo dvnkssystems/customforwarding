@@ -24,6 +24,8 @@ amend_job    A cancelled job, not amended yet, as a new unsaved draft linked
              through amended_from: Frappe's own amend, done on the server so
              the page opens the copy in the job form.
 resume_job   A job on hold goes back to the status it had before the hold.
+reopen_job   A closed job goes back to the status it had before it was
+             closed (H11).
 
 linked_records() is what all three read; the page asks it first so it can
 name the records in its confirmation before anything is changed.
@@ -37,6 +39,10 @@ from forwarding.api.service_status import FLOWS, is_cancelled
 
 JOB = "Operations"
 ON_HOLD = "On Hold"
+CLOSED = "Closed"
+# Never what a reopened job goes back to: it would not be open (a job closed
+# while on hold goes back on hold, its reason kept).
+NOT_REOPENED_TO = (CLOSED, "Cancelled", "Draft")
 
 # Per shipment: never carried onto a duplicate (H6), made no_copy by
 # patches.v1_0.r4_job_duplicate_no_copy. The app's Duplicate leaves out the
@@ -331,6 +337,29 @@ def resume_job(job):
 
 def _status_before_hold(job):
 	"""What the job's history says it was when it was last put on hold, else Open."""
+	return _status_before(job, ON_HOLD, allowed=lambda old: True)
+
+
+@frappe.whitelist(methods=["POST"])
+def reopen_job(job):
+	"""Reopen a closed job (H11): back to the status it had before it was
+	closed (Delivered, Ops Completed, On Hold ...), else Open. Whoever may
+	close a job may reopen it: closing is a write to the job's status, so
+	reopening asks for write permission on the job too."""
+	doc = frappe.get_doc(JOB, job)
+	if not frappe.has_permission(JOB, "write", doc):
+		frappe.throw(_("You are not allowed to reopen job {0}.").format(frappe.bold(job)), frappe.PermissionError)
+	if doc.docstatus != 1 or doc.operations_status != CLOSED:
+		frappe.throw(_("Job {0} is not closed.").format(frappe.bold(job)), title=_("Cannot reopen"))
+	doc.operations_status = _status_before(job, CLOSED, allowed=lambda old: old not in NOT_REOPENED_TO)
+	doc.save()
+	return {"name": job, "operations_status": doc.operations_status}
+
+
+def _status_before(job, status, allowed):
+	"""What the job's history says it was when it was last set to `status`,
+	else Open. A status that no longer exists, or one `allowed` refuses,
+	gives Open too."""
 	for data in frappe.get_all(
 		"Version",
 		filters={"ref_doctype": JOB, "docname": job, "data": ["like", "%operations_status%"]},
@@ -338,8 +367,10 @@ def _status_before_hold(job):
 		order_by="creation desc",
 	):
 		for fieldname, old, new in frappe.parse_json(data).get("changed") or []:
-			if fieldname == "operations_status" and new == ON_HOLD:
-				return old if old and frappe.db.exists("Operations Status", old) else "Open"
+			if fieldname == "operations_status" and new == status:
+				if old and allowed(old) and frappe.db.exists("Operations Status", old):
+					return old
+				return "Open"
 	return "Open"
 
 
