@@ -191,3 +191,30 @@ def assert_can_make_job(quote_name):
 			),
 			title=_("Quote expired"),
 		)
+
+
+@frappe.whitelist()
+def make_quote_from_lead(source_name, target_doc=None):
+	"""Lead > Create > Quotation opens the app's own Quote, not ERPNext's
+	Quotation (Simran, R4). A new, unsaved quote for the lead as a prospect, or
+	for its customer once the lead was converted. Replaces ERPNext's
+	make_quotation through override_whitelisted_methods, so the desk and the
+	app both get it."""
+	from erpnext.crm.doctype.lead.lead import validate_lead_is_enabled
+
+	lead = frappe.get_doc("Lead", source_name)
+	lead.check_permission("read")
+	frappe.has_permission("Quote", "create", throw=True)
+	validate_lead_is_enabled(lead.name, "Quote")
+	quote = frappe.new_doc("Quote")
+	quote.date = nowdate()
+	customer = converted_customer(lead.name)
+	if customer:
+		quote.quote_to = "Customer"
+		quote.customer = customer
+		quote.party_name = frappe.db.get_value("Customer", customer, "customer_name") or customer
+	else:
+		quote.quote_to = PROSPECT
+		quote.lead = lead.name
+		quote.party_name = lead.company_name or lead.lead_name or lead.name
+	return quote

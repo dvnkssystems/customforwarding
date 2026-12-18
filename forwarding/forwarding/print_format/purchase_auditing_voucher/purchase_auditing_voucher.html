@@ -1,6 +1,7 @@
 {#- ERPNext's own voucher, kept here under the same name so an empty field prints blank, not "None".
     Amounts print as "SAR 500.00" in the bill's currency (the ledger in the company's);
-    quantities without needless decimals; no Received Qty, which freight charges don't have. -#}
+    quantities without needless decimals; no Received Qty, which freight charges don't have.
+    Money cells don't wrap, so "SAR" and the amount stay on one line. -#}
 {%- from "templates/print_formats/standard_macros.html" import add_header -%}
 {%- set company_currency = frappe.db.get_value("Company", doc.company, "default_currency") or doc.currency -%}
 <div>
@@ -45,8 +46,8 @@
                 <td>{{ item.uom or "" }}</td>
                 <td>{{ print_qty(item.rejected_qty) }}</td>
                 <td>{{ print_qty(item.qty) }}</td>
-                <td class="text-right">{{ quote_money(item.rate, doc.currency) }}</td>
-                <td class="text-right">{{ quote_money(item.amount, doc.currency) }}</td>
+                <td class="text-right" style="white-space: nowrap;">{{ quote_money(item.rate, doc.currency) }}</td>
+                <td class="text-right" style="white-space: nowrap;">{{ quote_money(item.amount, doc.currency) }}</td>
             </tr>
             {% endfor %}
         </table>
@@ -55,7 +56,7 @@
         <div class="col-xs-6">
             <table>
             <tr><td><strong>Total Quantity: </strong></td><td>{{ print_qty(doc.total_qty) }}</td></tr>
-            <tr><td><strong>Total: </strong></td><td>{{ quote_money(doc.total, doc.currency) }}</td></tr>
+            <tr><td><strong>Total: </strong></td><td style="white-space: nowrap;">{{ quote_money(doc.total, doc.currency) }}</td></tr>
             <tr><td><strong>Net Weight: </strong></td><td>{{ doc.total_net_weight or "" }}</td></tr>
         </table>
     </div>
@@ -64,17 +65,17 @@
                 <tr><td><strong>Tax and Charges: </strong></td><td>{{ doc.taxes_and_charges or "" }}</td></tr>
                 {% for tax in doc.taxes %}
                 {% if tax.tax_amount_after_discount_amount!= 0 %}
-                    <tr><td><strong>{{ tax.account_head }}: </strong></td><td>{{ quote_money(tax.tax_amount_after_discount_amount, doc.currency) }}</td></tr>
+                    <tr><td><strong>{{ tax.account_head }}: </strong></td><td style="white-space: nowrap;">{{ quote_money(tax.tax_amount_after_discount_amount, doc.currency) }}</td></tr>
                 {% endif %}
                 {% endfor %}
                 {% if doc.taxes_and_charges_added!= 0 %}
-                <tr><td><strong> Taxes and Charges Added: </strong></td><td>{{ quote_money(doc.taxes_and_charges_added, doc.currency) }}</td></tr>
+                <tr><td><strong> Taxes and Charges Added: </strong></td><td style="white-space: nowrap;">{{ quote_money(doc.taxes_and_charges_added, doc.currency) }}</td></tr>
                 {% endif %}
                 {% if doc.taxes_and_charges_deducted!= 0 %}
-                <tr><td><strong> Taxes and Charges Deducted: </strong></td><td>{{ quote_money(doc.taxes_and_charges_deducted, doc.currency) }}</td></tr>
+                <tr><td><strong> Taxes and Charges Deducted: </strong></td><td style="white-space: nowrap;">{{ quote_money(doc.taxes_and_charges_deducted, doc.currency) }}</td></tr>
                 {% endif %}
-                <tr><td><strong> Total Taxes and Charges: </strong></td><td>{{ quote_money(doc.total_taxes_and_charges, doc.currency) }}</td></tr>
-                <tr><td><strong> Net Payable: </strong></td><td>{{ quote_money(doc.grand_total, doc.currency) }}</td></tr>
+                <tr><td><strong> Total Taxes and Charges: </strong></td><td style="white-space: nowrap;">{{ quote_money(doc.total_taxes_and_charges, doc.currency) }}</td></tr>
+                <tr><td><strong> Net Payable: </strong></td><td style="white-space: nowrap;">{{ quote_money(doc.grand_total, doc.currency) }}</td></tr>
             </table>
         </div>
     </div>
@@ -85,8 +86,8 @@
                 <th>Account</th>
                 <th>Party Type</th>
                 <th>Party</th>
-                <th>Debit Amount</th>
-                <th>Credit Amount</th>
+                <th class="text-right">Debit Amount</th>
+                <th class="text-right">Credit Amount</th>
             </tr>
             {% for entries in gl %}
             <tr>
@@ -94,14 +95,14 @@
                 <td>{{ entries.account }}</td>
                 <td>{{ entries.party_type or "" }}</td>
                 <td>{{ entries.party or "" }}</td>
-                <td class="text-right">{{ quote_money(entries.debit, company_currency) }}</td>
-                <td class="text-right">{{ quote_money(entries.credit, company_currency) }}</td>
+                <td class="text-right" style="white-space: nowrap;">{{ quote_money(entries.debit, company_currency) }}</td>
+                <td class="text-right" style="white-space: nowrap;">{{ quote_money(entries.credit, company_currency) }}</td>
             </tr>
             {% endfor %}
             <tr>
                 <td colspan="4"><strong>Total</strong></td>
-                <td class="text-right"><strong>{{ quote_money(gl|sum(attribute="debit"), company_currency) }}</strong></td>
-                <td class="text-right"><strong>{{ quote_money(gl|sum(attribute="credit"), company_currency) }}</strong></td>
+                <td class="text-right" style="white-space: nowrap;"><strong>{{ quote_money(gl|sum(attribute="debit"), company_currency) }}</strong></td>
+                <td class="text-right" style="white-space: nowrap;"><strong>{{ quote_money(gl|sum(attribute="credit"), company_currency) }}</strong></td>
             </tr>
         </table>
     </div>
