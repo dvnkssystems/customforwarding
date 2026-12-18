@@ -111,3 +111,4 @@ forwarding.patches.v1_0.r3_quote_lead_picker
 forwarding.patches.v1_0.r3_print_amounts
 forwarding.patches.v1_0.r4_payment_reference_fields
 forwarding.patches.v1_0.r4_direct_payment_journal_link
+forwarding.patches.v1_0.r4_job_duplicate_no_copy

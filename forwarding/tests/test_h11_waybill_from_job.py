@@ -50,7 +50,9 @@ class TestWaybillFromJob(WaybillCase):
 		self.assert_matches(self.waybill().insert(), self.job)
 
 	def test_the_form_gets_the_same_values(self):
-		self.assertEqual(get_job_values(self.job.name), {f: self.job.get(s) for f, s in JOB_FIELDS.items()})
+		# Plus the waybill type the job's type gives (H10).
+		expected = {f: self.job.get(s) for f, s in JOB_FIELDS.items()}
+		self.assertEqual(get_job_values(self.job.name), {**expected, "waybill_type": "Import"})
 
 	def test_the_form_values_need_read_access_to_the_job(self):
 		frappe.set_user("Guest")
