@@ -45,6 +45,10 @@ NOT_COPIED = (
 	# The job's own date: a duplicate starts today.
 	"date",
 	"posting_date",
+	# The source shipment's schedule and free time (R5).
+	"etd_date",
+	"eta_date",
+	"free_time_expiry",
 	# What actually happened to the source shipment.
 	"atd_date",
 	"atd_delay_reason",
