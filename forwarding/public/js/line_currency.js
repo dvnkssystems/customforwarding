@@ -130,6 +130,33 @@
 		refresh(frm) {
 			job_rates.set(frm, [frm.doc.currency, flt(frm.doc.conversion_rate)]);
 		},
+		// The job's own currency (S20): its Exchange Rate follows, 1 for the
+		// company's currency, else the day's rate (editable). Setting it moves
+		// the lines that follow the job, below. Left as it was, the rate stayed
+		// at 1 and a USD job was priced at SAR 1 per USD.
+		async currency(frm) {
+			const currency = frm.doc.currency;
+			if (frm.doc.docstatus !== 0 || !currency) return;
+			const r = await frappe.call({
+				method: "forwarding.line_currency.get_line_rate",
+				args: {
+					currency: currency,
+					company: frm.doc.company || null,
+					date: frm.doc.posting_date || frappe.datetime.get_today(),
+				},
+			});
+			// Changed again while we asked: that change fills its own.
+			if (frm.doc.currency !== currency) return;
+			const rate = flt(r && r.message && r.message.exchange_rate);
+			if (rate > 0) {
+				if (rate !== flt(frm.doc.conversion_rate)) await frm.set_value("conversion_rate", rate);
+			} else {
+				frappe.show_alert({
+					message: __("No exchange rate found for {0}. Enter the job's Exchange Rate.", [currency]),
+					indicator: "orange",
+				});
+			}
+		},
 		async conversion_rate(frm) {
 			const [old_currency, old_rate] = job_rates.get(frm) || [];
 			const rate = flt(frm.doc.conversion_rate);

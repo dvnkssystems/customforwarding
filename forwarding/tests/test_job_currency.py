@@ -108,8 +108,21 @@ class TestJobCurrency(JobCurrencyCase):
 		self.assertEqual((job.cost_table[1].rate, job.cost_table[1].rate_in_currency), (750, 200))
 
 	def test_zero_rate_is_refused(self):
-		with self.assertRaisesRegex(frappe.ValidationError, "more than 0"):
-			make(currency=FOREIGN, conversion_rate=0, cost_table=[{"item": ITEM, "rate_in_currency": 10}])
+		# No Currency Exchange rate to fall back on.
+		with patch("forwarding.line_currency.lookup_rate", return_value=0):
+			with self.assertRaisesRegex(frappe.ValidationError, "more than 0"):
+				make(currency=FOREIGN, conversion_rate=0, cost_table=[{"item": ITEM, "rate_in_currency": 10}])
+
+	def test_rate_1_for_a_new_foreign_job_is_refused_without_a_rate(self):
+		with patch("forwarding.line_currency.lookup_rate", return_value=0):
+			with self.assertRaisesRegex(frappe.ValidationError, "not 1 for another currency"):
+				make(currency=FOREIGN, conversion_rate=1, cost_table=[{"item": ITEM, "rate_in_currency": 10}])
+
+	def test_rate_1_for_a_new_foreign_job_takes_the_days_rate(self):
+		with patch("forwarding.line_currency.lookup_rate", return_value=3.75):
+			job = make(currency=FOREIGN, conversion_rate=1, cost_table=[{"item": ITEM, "rate_in_currency": 10}])
+		self.assertEqual(job.conversion_rate, 3.75)
+		self.assertEqual(job.cost_table[0].rate, 37.5)
 
 	def test_rate_is_fixed_once_invoiced(self):
 		job = self.usd_job()
