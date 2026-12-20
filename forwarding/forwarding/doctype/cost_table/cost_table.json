@@ -11,6 +11,8 @@
   "account",
   "cost",
   "rate",
+  "cost_in_currency",
+  "rate_in_currency",
   "amount",
   "paid_amount",
   "pending_amount",
@@ -74,6 +76,22 @@
    "label": "Est. Selling"
   },
   {
+   "description": "Est. Cost in the job's currency. Est. Cost is this times the job's Exchange Rate.",
+   "fieldname": "cost_in_currency",
+   "fieldtype": "Currency",
+   "in_list_view": 1,
+   "label": "Est. Cost (Job Currency)",
+   "options": "currency"
+  },
+  {
+   "description": "Est. Selling in the job's currency. Est. Selling is this times the job's Exchange Rate.",
+   "fieldname": "rate_in_currency",
+   "fieldtype": "Currency",
+   "in_list_view": 1,
+   "label": "Est. Selling (Job Currency)",
+   "options": "currency"
+  },
+  {
    "description": "Equals Cost: the buying amount of the row.",
    "fieldname": "amount",
    "fieldtype": "Currency",
@@ -128,7 +146,7 @@
  "index_web_pages_for_search": 1,
  "istable": 1,
  "links": [],
- "modified": "2026-10-27 23:00:00.000000",
+ "modified": "2026-12-20 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Forwarding",
  "name": "Cost Table",

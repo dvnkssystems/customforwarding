@@ -25,7 +25,7 @@ from forwarding.child_tables import (
 )
 # A job's Services, its tick-boxes and which codes it may hold (M-05, M-06).
 from forwarding.services import apply_services
-from forwarding import job_rules
+from forwarding import job_currency, job_rules
 from forwarding.job_rules import rule_error
 
 # kg per cubic metre for air freight volumetric weight (IATA 1:6000)
@@ -366,6 +366,9 @@ class Operations(Document):
 		self.set_cutoff_status()
 		self.sync_container_rows()
 		self.set_billing_status()
+		# Before anything adds up the estimate: a foreign-currency job's
+		# company figures are worked out here (forwarding.job_currency).
+		job_currency.apply(self)
 		self.set_cost_accounts()
 		self.set_total_cost()
 		self.validate_close()
@@ -1134,6 +1137,7 @@ def make_sales_invoice(source_name, target_doc=None, ignore_permissions=False):
 		target.ignore_pricing_rule = 1
 		target.flags.ignore_permissions = True
 		_invoice_from_today(target)
+		job_currency.invoice_in_job_currency(source, target)
 		target.run_method("set_missing_values")
 		target.run_method("set_po_nos")
 		target.run_method("calculate_taxes_and_totals")
@@ -1152,8 +1156,8 @@ def make_sales_invoice(source_name, target_doc=None, ignore_permissions=False):
 		# 	target.redeem_loyalty_points = 1
 
 	def update_item(source, target, source_parent):
-		target.amount = flt(source.rate)
-		# target.base_amount = target.amount * flt(source_parent.conversion_rate)
+		target.rate = job_currency.invoice_rate(source_parent, source)
+		target.amount = target.rate
 		target.qty = 1
 
 		if source_parent.project:
@@ -1175,6 +1179,8 @@ def make_sales_invoice(source_name, target_doc=None, ignore_permissions=False):
 				"party_account_currency": "party_account_currency",
 				"payment_terms_template": "payment_terms_template"
 			},
+			# Set by invoice_in_job_currency, only for a foreign-currency job.
+			"field_no_map": ["currency", "conversion_rate"],
 			# "validation": {
 			# 	"docstatus": ["=", 1]
 			# }
@@ -1269,6 +1275,9 @@ def make_purchase_invoice(source_name, target_doc=None, ignore_permissions=False
 				"party_account_currency": "party_account_currency",
 				"payment_terms_template": "payment_terms_template"
 			},
+			# A bill is in its supplier's currency (bill_in_supplier_currency),
+			# whatever the job is priced in.
+			"field_no_map": ["currency", "conversion_rate"],
 			# "validation": {
 			# 	"docstatus": ["=", 1]
 			# }
