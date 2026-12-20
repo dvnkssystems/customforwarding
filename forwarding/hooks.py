@@ -40,6 +40,13 @@ doctype_js = {
 	"Purchase Invoice": ["public/js/job_bill.js", "public/js/purchase_invoice.js"],
 	"Sales Invoice": ["public/js/job_bill.js", "public/js/sales_invoice.js"],
 	"Payment Entry": "public/js/payment_entry.js",
+	# A currency on every estimate line (S20): its Exchange Rate and the
+	# company figures follow it on the form, as forwarding.line_currency on save.
+	"Operations": "public/js/line_currency.js",
+	"Transportation": "public/js/line_currency.js",
+	"Custom Clearance": "public/js/line_currency.js",
+	# A quote line's Ex Rate filled from Currency Exchange when its currency is chosen.
+	"Quote": "public/js/quote.js",
 }
 # doctype_list_js = {"doctype" : "public/js/doctype_list.js"}
 # doctype_tree_js = {"doctype" : "public/js/doctype_tree.js"}

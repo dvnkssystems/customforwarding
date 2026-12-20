@@ -69,7 +69,10 @@ def set_amounts(doc):
 	name. Est. Cost is internal: print_hide on the row, never on the print."""
 	import erpnext
 
+	from forwarding.line_currency import lookup_rate
+
 	company_currency = erpnext.get_default_currency()
+	missing = []
 	names = {}
 	items = {r.item for r in doc.get("items") or [] if r.get("item")}
 	if items:
@@ -80,14 +83,31 @@ def set_amounts(doc):
 			row.description = names.get(row.item) or row.item
 		if not flt(row.get("units")):
 			row.units = 1
-		if not row.get("currency") or row.currency == company_currency or not flt(row.get("ex_rate")):
+		if not row.get("currency") or row.currency == company_currency:
 			row.ex_rate = 1
+		elif not flt(row.get("ex_rate")):
+			# A foreign line with no rate was counted at 1 (a USD 100 line
+			# added SAR 100). Take the day's rate from Currency Exchange (S20).
+			row.ex_rate = lookup_rate(row.currency, company_currency, doc.get("date")) or 0
+			if not row.ex_rate:
+				missing.append((row.idx, row.currency))
+				continue
 		ex = flt(row.ex_rate)
 		row.amount = flt(flt(row.units) * flt(row.rate) * ex, 2)
 		row.vat = flt(row.amount * VAT_RATE, 2) if row.get("has_vat") else 0
 		row.cost_amount = flt(flt(row.units) * flt(row.get("est_cost")) * ex, 2)
 		sub_total += row.amount
 		total_vat += row.vat
+	if missing:
+		frappe.throw(
+			"<br>".join(
+				_("Row {0}: no exchange rate from {1} to {2}. Enter its Ex Rate, or add a Currency Exchange record.").format(
+					idx, frappe.bold(currency), frappe.bold(company_currency)
+				)
+				for idx, currency in missing
+			),
+			title=_("Exchange rate needed"),
+		)
 	doc.sub_total = flt(sub_total, 2)
 	doc.total_vat = flt(total_vat, 2)
 	doc.total = flt(sub_total + total_vat, 2)

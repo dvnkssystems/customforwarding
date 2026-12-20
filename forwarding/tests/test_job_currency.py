@@ -145,7 +145,11 @@ class TestJobCurrencyFromQuote(JobCurrencyCase):
 		)
 		job = make_operations_from_quote(quote.name)
 		self.assertEqual((job.currency, job.conversion_rate), (self.home, 1))
-		self.assertEqual([(r.rate, r.rate_in_currency) for r in job.cost_table], [(375, 375), (50, 50)])
+		# Each row keeps its quote line's currency (S20, forwarding.line_currency).
+		self.assertEqual(
+			[(r.currency, r.exchange_rate, r.rate, r.rate_in_currency) for r in job.cost_table],
+			[(FOREIGN, RATE, 375, 100), (self.home, 1, 50, 50)],
+		)
 
 	def test_company_currency_quote_is_as_before(self):
 		quote = self.quote({"item": ITEM, "rate": 100, "units": 3})
@@ -195,3 +199,47 @@ class TestJobCurrencyBackfill(JobCurrencyCase):
 			frappe.db.get_value("Cost Table", job.cost_table[0].name, ["rate_in_currency", "cost_in_currency"]),
 			(456, 123),
 		)
+
+
+class TestLineCurrency(JobCurrencyCase):
+	"""S20: a currency on every estimate line (forwarding.line_currency).
+	Needs the migrate that adds Cost Table.currency / exchange_rate."""
+
+	def setUp(self):
+		super().setUp()
+		if not frappe.get_meta("Cost Table").has_field("currency"):
+			self.skipTest("Cost Table has no currency yet: run bench migrate")
+
+	def test_fields(self):
+		rows = frappe.get_meta("Cost Table")
+		self.assertEqual(rows.get_field("currency").options, "Currency")
+		self.assertEqual(rows.get_field("exchange_rate").fieldtype, "Float")
+
+	def test_company_currency_job_with_a_usd_line(self):
+		job = make(
+			cost_table=[
+				{"item": ITEM, "currency": FOREIGN, "exchange_rate": RATE, "rate_in_currency": 100, "cost_in_currency": 40},
+				{"item": ITEM, "rate": 200, "cost": 50},
+			]
+		)
+		job.reload()
+		self.assertEqual(
+			[(r.currency, r.exchange_rate, r.rate, r.cost) for r in job.cost_table],
+			[(FOREIGN, RATE, 375, 150), (self.home, 1, 200, 50)],
+		)
+		if job.meta.has_field("custom_total_cost"):
+			self.assertEqual(job.custom_total_cost, 200)
+
+	def test_invoice_from_usd_job_converts_a_company_currency_line(self):
+		job = make(
+			currency=FOREIGN,
+			conversion_rate=RATE,
+			cost_table=[
+				{"item": ITEM, "rate_in_currency": 100},
+				{"item": ITEM, "currency": self.home, "rate": 75},
+			],
+		)
+		ensure_submitted(job)
+		si = make_sales_invoice(job.name)
+		self.assertEqual(si.currency, FOREIGN)
+		self.assertEqual([i.rate for i in si.items], [100, 20])
