@@ -216,6 +216,8 @@
   "transportation_details_section",
   "transportation",
   "section_break_76",
+  "currency",
+  "conversion_rate",
   "cost_table",
   "section_break_capx",
   "document_table",
@@ -659,6 +661,21 @@
    "fieldname": "add_template",
    "fieldtype": "Button",
    "label": "Add Template"
+  },
+  {
+   "description": "The currency the estimate is priced in. Empty: the company's currency.",
+   "fieldname": "currency",
+   "fieldtype": "Link",
+   "label": "Currency",
+   "options": "Currency"
+  },
+  {
+   "default": "1",
+   "description": "Company currency per 1 unit of the job currency. 1 when the job is in the company's currency.",
+   "fieldname": "conversion_rate",
+   "fieldtype": "Float",
+   "label": "Exchange Rate",
+   "precision": "9"
   },
   {
    "fieldname": "cost_table",
@@ -1602,7 +1619,7 @@
    "link_fieldname": "operations"
   }
  ],
- "modified": "2026-12-17 18:00:00.000000",
+ "modified": "2026-12-20 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Forwarding",
  "name": "Operations",

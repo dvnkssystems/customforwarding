@@ -10,10 +10,13 @@ What the mapping can and cannot carry:
 
 * Amounts come across as the quote line's `amount`, which is already in company
   currency. A line carries its own currency and exchange rate — a USD line of
-  3,500 records an amount of 13,160 — and the job's Cost Table has no currency
-  of its own, so the converted figure is the only one that means anything
-  beside the other lines. Multiplying rate by units would under-bill every
-  foreign line.
+  3,500 records an amount of 13,160 — so the converted figure is the only one
+  that means anything beside the other lines. Multiplying rate by units would
+  under-bill every foreign line.
+* A job has a currency of its own (forwarding.job_currency). When every priced
+  line of the quote is in the same foreign currency, the job takes it, at the
+  lines' exchange rate, and each row keeps the quote's figures in it (rate x
+  units). Mixed currencies leave the job in company currency, as before.
 * A quote line names its charge Item (R3-44), which the estimate row takes
   along with Est. Selling (the line's amount) and Est. Cost (its Est. Cost
   Amount). An older line has only free text: it lands in `item_name` and the
@@ -91,6 +94,42 @@ def _charge_from_quote(source, target, source_parent=None):
 	target.item_name = item_name or (source.description or "").strip()
 
 
+def _home_currency(job):
+	if not job.get("company"):
+		job.set_company()
+	return frappe.get_cached_value("Company", job.company, "default_currency") if job.company else None
+
+
+def _currency_from_quote(job, quote):
+	"""The job's Currency and Exchange Rate, and each row's figures in it
+	(forwarding.job_currency.from_quote_lines). Rows map one per quote line,
+	in order."""
+	from forwarding.job_currency import from_quote_lines
+
+	home = _home_currency(job)
+	if not home:
+		return
+	lines = quote.get("items") or []
+	job.currency, job.conversion_rate = from_quote_lines(lines, home)
+	for line, row in zip(lines, job.get("cost_table") or []):
+		_charge_in_job_currency(job, line, row, home)
+
+
+def _charge_in_job_currency(job, line, row, home):
+	"""Est. Selling and Est. Cost in the job's currency: the quote's own
+	figures (rate x units) when the line is in that currency, else the row's
+	company figures at the job's rate, as the job's save would work them out."""
+	currency = job.get("currency") or home
+	if currency != home and (line.get("currency") or home) == currency:
+		units = flt(line.get("units") or 1)
+		row.rate_in_currency = flt(flt(line.get("rate")) * units, row.precision("rate_in_currency"))
+		row.cost_in_currency = flt(flt(line.get("est_cost")) * units, row.precision("cost_in_currency"))
+		return
+	rate = (flt(job.get("conversion_rate")) or 1) if currency != home else 1
+	row.rate_in_currency = flt(flt(row.rate) / rate, row.precision("rate_in_currency"))
+	row.cost_in_currency = flt(flt(row.cost) / rate, row.precision("cost_in_currency"))
+
+
 @frappe.whitelist()
 def make_operations_from_quote(source_name, target_doc=None):
 	"""Map a Quote onto a new, unsaved Operations document.
@@ -145,6 +184,7 @@ def make_operations_from_quote(source_name, target_doc=None):
 		# Each estimate row opens with its Account, as the job's save fills it
 		# (B3-13): the form showed "—" until the job was first saved.
 		target.set_cost_accounts()
+		_currency_from_quote(target, source)
 
 	return get_mapped_doc(
 		"Quote",
@@ -191,8 +231,11 @@ def add_quote_charges(source_name, target_doc):
 
 	kept = [r for r in job.get("cost_table") or [] if r.get("item") or r.get("item_name") or flt(r.cost) or flt(r.rate)]
 	job.set("cost_table", kept)
+	home = _home_currency(job)
 	for row in quote.get("items") or []:
-		_charge_from_quote(row, job.append("cost_table", {}))
+		charge = job.append("cost_table", {})
+		_charge_from_quote(row, charge)
+		_charge_in_job_currency(job, row, charge, home)
 	if not job.get("from_quotation"):
 		job.from_quotation = quote.name
 	job.set_cost_accounts()
