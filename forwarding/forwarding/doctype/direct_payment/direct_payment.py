@@ -51,7 +51,11 @@ class DirectPayment(Document):
 		for row in self.account:
 			if not row.account and flt(row.credit_amount) and not flt(row.debit_amount):
 				paid_from = paid_from or paid_from_account(
-					self.company, self.voucher_type, [r.shipment_payment_request for r in self.shipping_payment]
+					self.company,
+					self.voucher_type,
+					[r.shipment_payment_request for r in self.shipping_payment],
+					self.branch,
+					[r.operations or r.project for r in self.shipping_payment_request_details],
 				)
 				row.account = paid_from
 
@@ -129,13 +133,19 @@ def expense_account(item, job, company):
 
 
 @frappe.whitelist()
-def paid_from_account(company, voucher_type=None, requests=None):
+def paid_from_account(company, voucher_type=None, requests=None, branch=None, jobs=None):
 	"""The account a Direct Payment is paid from: the Default Credit Account
-	of the first request picked that has one, else the company's default Cash
-	account, or its default Bank account for a Bank Entry. A blank Voucher Type
-	is a cash payment, as the naming series (CDP) already takes it."""
+	of the first request picked that has one; else the Cash account of the
+	payment's branch (its jobs' branch when it has none yet), its Bank
+	account for a Bank Entry (S20: Jeddah payments took Riyadh's cash);
+	else the company's default Cash or Bank account. A blank Voucher Type is
+	a cash payment, as the naming series (CDP) already takes it."""
+	from forwarding.party_accounts import mapped_account
+
 	if isinstance(requests, str):
 		requests = frappe.parse_json(requests)
+	if isinstance(jobs, str):
+		jobs = frappe.parse_json(jobs)
 	frappe.has_permission("Direct Payment", "read", throw=True)
 	for request in [r for r in requests or [] if r]:
 		account = frappe.db.get_value("Shipment Payment Request", request, "credit_account")
@@ -143,5 +153,19 @@ def paid_from_account(company, voucher_type=None, requests=None):
 			return account
 	if not company:
 		return None
-	field = "default_bank_account" if voucher_type == "Bank Entry" else "default_cash_account"
-	return frappe.get_cached_value("Company", company, field)
+	bank = voucher_type == "Bank Entry"
+	account = mapped_account(
+		branch or jobs_branch(jobs), "bank_account" if bank else "cash_account", "Bank" if bank else "Cash", company
+	)
+	return account or frappe.get_cached_value("Company", company, "default_bank_account" if bank else "default_cash_account")
+
+
+def jobs_branch(jobs):
+	"""The Branch of the first job (or job Project) named that has one."""
+	for job in [j for j in jobs or [] if j]:
+		branch = frappe.db.get_value("Operations", job, "branch") or frappe.db.get_value(
+			"Operations", {"project": job}, "branch"
+		)
+		if branch:
+			return branch
+	return None

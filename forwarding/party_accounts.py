@@ -12,9 +12,16 @@ foreign currency (Payable 20237002 USD, ...). So:
 - a party billed in another currency uses that currency's account;
 - the account follows the party when its currency or branch changes.
 
-Credit To is hidden on bills: it is always the supplier's account. A Sales
+Credit To is hidden on bills: it is the supplier's account. A Sales
 Invoice for a job takes the job's branch account (item 14: "Debit To from
 the job's branch").
+
+The document's branch decides where it books (S20): a company-currency bill
+and an Expense Claim take their branch's payable account, a Direct Payment
+its branch's cash or bank account. A supplier has one account per company,
+so its master cannot follow a supplier that works for two branches; the
+document can. Only an account nobody chose is replaced (the company default,
+or some branch's account); a branch with none set changes nothing.
 """
 
 import frappe
@@ -39,6 +46,60 @@ def _usable(account, kind, company, currency=None):
 		and not row.disabled
 		and (not currency or row.account_currency == currency)
 	)
+
+
+def branch_value(branch, field):
+	"""Branch.<field>, or None when the branch or the field is missing."""
+	if not branch or not frappe.get_meta("Branch").has_field(field):
+		return None
+	return frappe.get_cached_value("Branch", branch, field)
+
+
+def mapped_account(branch, field, kind, company, currency=None):
+	"""The account Branch.<field> names when it fits (its type is kind, it is
+	the company's, in currency when given); else None. No fallback: a branch
+	without one leaves the document's account alone."""
+	account = branch_value(branch, field)
+	return account if _usable(account, kind, company, currency) else None
+
+
+def unchosen_payables(company):
+	"""Payable accounts a document holds only because nobody picked one: the
+	company's defaults and every branch's payable account. A supplier's own
+	other account (Foreign Suppliers - SAR, an employee's) is not one."""
+	accounts = set()
+	if frappe.get_meta("Branch").has_field("payable_account"):
+		accounts.update(frappe.get_all("Branch", filters={"payable_account": ["is", "set"]}, pluck="payable_account"))
+	for field in ("default_payable_account", "default_expense_claim_payable_account"):
+		if frappe.get_meta("Company").has_field(field):
+			accounts.add(frappe.get_cached_value("Company", company, field))
+	accounts.discard(None)
+	accounts.discard("")
+	return accounts
+
+
+def payable_from_branch(doc, field, branch):
+	"""Set doc.<field> to the branch's payable account, for a draft in the
+	company currency whose present account is empty or one nobody chose."""
+	if doc.docstatus != 0 or not doc.get("company"):
+		return
+	home = frappe.get_cached_value("Company", doc.company, "default_currency")
+	if doc.get("currency") and doc.currency != home:
+		return
+	account = mapped_account(branch, "payable_account", "Payable", doc.company, home)
+	current = doc.get(field)
+	if account and current != account and (not current or current in unchosen_payables(doc.company)):
+		setattr(doc, field, account)
+
+
+def credit_to_from_branch(doc, method=None):
+	"""before_validate on Purchase Invoice, after fill_from_job: a bill books
+	to its branch's payable account (the job's branch for a job's bill), not
+	the supplier's. 51 of 54 suppliers carried Riyadh's 20210001, so Jeddah
+	bills booked to Riyadh (S20). Returns keep their bill's account."""
+	if doc.get("is_return"):
+		return
+	payable_from_branch(doc, "credit_to", doc.get("branch"))
 
 
 def branch_account(branch, kind, company, current=None):
