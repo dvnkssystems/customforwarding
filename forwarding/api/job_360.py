@@ -427,6 +427,15 @@ def build(job):
 		frappe.db.get_value("Carrier", doc.carrier, "supplier") if doc.get("carrier") else None
 	)
 
+	# The job's currency (job_currency.py) beside its company's, so the
+	# Charges tab can show job-currency figures with the SAR ones under them.
+	job_fields["company"] = doc.get("company")
+	job_fields["currency"] = doc.get("currency")
+	job_fields["conversion_rate"] = flt(doc.get("conversion_rate")) or 1
+	job_fields["company_currency"] = (
+		frappe.get_cached_value("Company", doc.company, "default_currency") if doc.get("company") else None
+	)
+
 	payload = {
 		"job": job_fields,
 		"kpis": kpis,
@@ -557,6 +566,8 @@ def _child_rows(parents):
 				"item_name",
 				"cost",
 				"rate",
+				"cost_in_currency",
+				"rate_in_currency",
 				"amount",
 				"paid_amount",
 				"received_amount",
@@ -640,6 +651,9 @@ def _charges(doc, linked, children):
 			"supplier": r.get("supplier") or None,
 			"cost": flt(r.cost),
 			"rate": flt(r.rate),
+			# The job's own currency (job_currency.py); empty on rows of linked records.
+			"cost_in_currency": flt(r.get("cost_in_currency")),
+			"rate_in_currency": flt(r.get("rate_in_currency")),
 			"amount": flt(r.cost),
 			"paid_amount": flt(r.paid_amount),
 			"received_amount": flt(r.received_amount),
