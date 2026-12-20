@@ -159,7 +159,10 @@ class TestCustomerCredit(IntegrationTestCase):
 		return frappe.db.get_value("Item", {"disabled": 0, "has_variants": 0}, "name", order_by="name")
 
 	def quote(self, rate=500, **values):
-		return make_quote(self.customer.name, items=[{"item": self.item(), "rate": rate, "units": 1}], **values)
+		# The line's VAT would follow the site's tax templates (H2); these
+		# tests are about the limit, so lines carry only the VAT they tick.
+		with patch("forwarding.quote.line_vat_rate", return_value=None):
+			return make_quote(self.customer.name, items=[{"item": self.item(), "rate": rate, "units": 1}], **values)
 
 	def test_no_new_quote_for_a_blocked_customer(self):
 		quote = self.quote(submit=True)
@@ -192,7 +195,8 @@ class TestCustomerCredit(IntegrationTestCase):
 	def test_quote_counts_vat_and_exchange_rate(self):
 		self.set(credit_limit_flcs=431)
 		item = {"item": self.item(), "rate": 100, "units": 1, "has_vat": 1, "currency": "USD", "ex_rate": 3.75}
-		make_quote(self.customer.name, items=[item])
+		with patch("forwarding.quote.line_vat_rate", return_value=None):
+			make_quote(self.customer.name, items=[item])
 		self.assertIn("431.25", self.warnings()[0]["message"])
 
 	def test_a_quote_within_the_limit_is_quiet(self):

@@ -5,6 +5,7 @@ customer-safe default print (H3). Everything is rolled back."""
 
 import json
 import re
+from unittest.mock import patch
 
 import frappe
 from frappe.tests import IntegrationTestCase
@@ -46,7 +47,10 @@ class TestQuotePrint(IntegrationTestCase):
 		self.assertNotIn("Demo Freight", html)
 		self.assertIn("LETTER HEAD", _render(html, _quote(), letter_head="LETTER HEAD"))
 		company = frappe.defaults.get_user_default("Company")
-		self.assertIn(frappe.db.get_value("Company", company, "company_name"), frappe.utils.strip_html(_render(html, _quote())))
+		# No Letter Head at all (not even the company's own): the built header.
+		with patch("forwarding.quote_print.company_letterhead", return_value=frappe._dict(header="", footer="")):
+			text = frappe.utils.strip_html(_render(html, _quote()))
+		self.assertIn(frappe.db.get_value("Company", company, "company_name"), text)
 
 	def test_no_none_and_one_currency(self):
 		for mode in ("SEA", "AIR", "LAND"):

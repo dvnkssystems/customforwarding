@@ -21,9 +21,10 @@
 	// After the site's own handlers for the same event, which write the totals too.
 	const set_totals_after = (frm) => setTimeout(() => !frm.doc.docstatus && set_totals(frm), 0);
 
-	// The request's Default Credit Account, else the company's Cash account
-	// (its Bank account for a Bank Entry): requests carry no account of their
-	// own on these sites, so the line was left blank for the user to pick.
+	// The request's Default Credit Account, else the branch's Cash account
+	// (its Bank account for a Bank Entry; the jobs' branch until the payment
+	// has one), else the company's: requests carry no account of their own on
+	// these sites, so the line was left blank for the user to pick.
 	async function paid_from_account(frm) {
 		if (!frm.doc.company) return null;
 		const r = await frappe.call({
@@ -32,6 +33,10 @@
 				company: frm.doc.company,
 				voucher_type: frm.doc.voucher_type || null,
 				requests: (frm.doc.shipping_payment || []).map((row) => row.shipment_payment_request).filter(Boolean),
+				branch: frm.doc.branch || null,
+				jobs: (frm.doc.shipping_payment_request_details || [])
+					.map((row) => row.operations || row.project)
+					.filter(Boolean),
 			},
 		});
 		return (r && r.message !== undefined ? r.message : r) || null;
@@ -72,6 +77,7 @@
 		amt: (frm) => paid_from_line(frm),
 		voucher_type: (frm) => fill_paid_from(frm),
 		company: (frm) => fill_paid_from(frm),
+		branch: (frm) => fill_paid_from(frm),
 		validate: (frm) => set_totals(frm),
 	});
 

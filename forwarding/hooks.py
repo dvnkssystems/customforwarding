@@ -40,6 +40,13 @@ doctype_js = {
 	"Purchase Invoice": ["public/js/job_bill.js", "public/js/purchase_invoice.js"],
 	"Sales Invoice": ["public/js/job_bill.js", "public/js/sales_invoice.js"],
 	"Payment Entry": "public/js/payment_entry.js",
+	# A currency on every estimate line (S20): its Exchange Rate and the
+	# company figures follow it on the form, as forwarding.line_currency on save.
+	"Operations": "public/js/line_currency.js",
+	"Transportation": "public/js/line_currency.js",
+	"Custom Clearance": "public/js/line_currency.js",
+	# A quote line's Ex Rate filled from Currency Exchange when its currency is chosen.
+	"Quote": "public/js/quote.js",
 }
 # doctype_list_js = {"doctype" : "public/js/doctype_list.js"}
 # doctype_tree_js = {"doctype" : "public/js/doctype_tree.js"}
@@ -105,6 +112,7 @@ jinja = {
 		"forwarding.quote_print.quote_money",
 		"forwarding.quote_print.print_qty",
 		"forwarding.quote_print.quote_vat_label",
+		"forwarding.quote_print.quote_header",
 		"forwarding.transport_print.get_transport_order_context",
 		"forwarding.print_letterhead.letterhead_company",
 	],
@@ -190,6 +198,7 @@ doc_events = {
 			"forwarding.purchase_invoice.fill_from_job",
 			"forwarding.invoice_currency.fill_exchange_rate",
 			"forwarding.party_accounts.credit_to_in_bill_currency",
+			"forwarding.party_accounts.credit_to_from_branch",
 			"forwarding.purchase_invoice.due_from_credit_period",
 			"forwarding.invoice_dates.keep_due_date",
 		],
@@ -222,6 +231,9 @@ doc_events = {
 		"on_submit": ["forwarding.job_events.on_payment_change", "forwarding.job_actuals.on_payment_change"],
 		"on_cancel": ["forwarding.job_events.on_payment_change", "forwarding.job_actuals.on_payment_change"],
 		"on_update_after_submit": "forwarding.job_actuals.on_payment_reconciled",
+	},
+	"Expense Claim": {
+		"before_validate": "forwarding.expense_claim.payable_from_job_branch",
 	},
 	"Unreconcile Payment": {
 		"on_submit": "forwarding.job_actuals.on_payment_change",
@@ -298,6 +310,8 @@ doc_events = {
 		],
 		"before_submit": ["forwarding.customer_credit.refuse_blocked", "forwarding.quote.before_submit"],
 		"before_cancel": "forwarding.quote.before_cancel",
+		# Validity can be extended after submit, never moved into the past (H15).
+		"before_update_after_submit": "forwarding.quote.before_update_after_submit",
 		"after_insert": "forwarding.job_request.on_created",
 		"on_update": "forwarding.job_events.on_quote_change",
 		"on_submit": "forwarding.job_events.on_quote_change",

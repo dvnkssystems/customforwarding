@@ -22,6 +22,21 @@ from frappe.utils import cint, flt
 INCOME_ACCOUNT_TYPES = ("Income Account",)
 EXPENSE_ACCOUNT_TYPES = ("Cost of Goods Sold",)
 
+# A submitted Direct Payment books the job's charges straight to expense
+# through its Journal Entry (no Purchase Invoice), often to an account whose
+# type is not Cost of Goods Sold. Every Expense line of that Journal Entry
+# counts as the job's cost (S20); a cancelled one's GL rows are cancelled with
+# it. A line on a Cost of Goods Sold account still counts once: the CASE
+# below takes each GL row a single time.
+DIRECT_PAYMENT_EXPENSE = """(
+	acc.root_type = 'Expense'
+	AND gle.voucher_type = 'Journal Entry'
+	AND gle.voucher_no IN (
+		SELECT dp.reference_id FROM `tabDirect Payment` dp
+		WHERE dp.docstatus = 1 AND dp.reference_doctype = 'Journal Entry'
+	)
+)"""
+
 
 def figures(filters=None):
 	"""One row per job in scope: estimated and actual income, expense, profit
@@ -150,8 +165,10 @@ def job_status(job):
 
 def get_costed(names):
 	"""The jobs with a submitted Purchase Invoice linked (Purchase
-	Invoice.operations)."""
-	return set(
+	Invoice.operations), or a submitted Direct Payment charged to them."""
+	from forwarding.job_actuals import direct_payment_cost
+
+	costed = set(
 		frappe.get_all(
 			"Purchase Invoice",
 			filters={"operations": ["in", names], "docstatus": 1},
@@ -159,6 +176,7 @@ def get_costed(names):
 			distinct=True,
 		)
 	)
+	return costed | set(direct_payment_cost(names))
 
 
 def get_jobs(filters):
@@ -259,7 +277,7 @@ def get_actuals(names, filters):
 	conditions = [
 		"gle.is_cancelled = 0",
 		"gle.project IN %(names)s",
-		"acc.account_type IN %(account_types)s",
+		f"(acc.account_type IN %(account_types)s OR {DIRECT_PAYMENT_EXPENSE})",
 	]
 	values = {
 		"names": names,
@@ -289,14 +307,14 @@ def get_actuals(names, filters):
 			gle.project AS job,
 			SUM(CASE WHEN acc.account_type IN %(income_types)s
 			         THEN gle.credit - gle.debit ELSE 0 END) AS income,
-			SUM(CASE WHEN acc.account_type IN %(expense_types)s
+			SUM(CASE WHEN acc.account_type IN %(expense_types)s OR {direct_payment}
 			         THEN gle.debit - gle.credit ELSE 0 END) AS expense,
 			MAX(gle.posting_date) AS last_posting
 		FROM `tabGL Entry` gle
 		INNER JOIN `tabAccount` acc ON acc.name = gle.account
 		WHERE {conditions}
 		GROUP BY gle.project
-		""".format(conditions=" AND ".join(conditions)),
+		""".format(conditions=" AND ".join(conditions), direct_payment=DIRECT_PAYMENT_EXPENSE),
 		values,
 		as_dict=True,
 	)

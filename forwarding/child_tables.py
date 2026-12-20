@@ -205,15 +205,22 @@ def sync_costs_to_job(doc):
 	# The controller's validate runs before the apply() doc_event: default
 	# the rows' supplier first, so the job's copies carry it.
 	set_cost_suppliers(doc)
+	# Each line's currency, rate and company figures (S20), before the job's
+	# copies take them. Once per save: this is the only place for these two.
+	from forwarding import line_currency
+
+	line_currency.apply(doc)
 	if not doc.get("operations") or not doc.get("cost_table"):
 		return
+	with_currency = frappe.get_meta("Cost Table").has_field("currency")
+	currency_fields = ("currency", "exchange_rate", "cost_in_currency") if with_currency else ()
 
 	job_rows = {
 		r.name: r
 		for r in frappe.get_all(
 			"Cost Table",
 			filters={"parent": doc.operations, "parenttype": "Operations", "parentfield": "cost_table"},
-			fields=["name", "item", "account", "cost", "supplier", "idx"],
+			fields=["name", "item", "account", "cost", "supplier", "idx", *currency_fields],
 		)
 	}
 	next_idx = max((r.idx for r in job_rows.values()), default=0) + 1
@@ -238,9 +245,16 @@ def sync_costs_to_job(doc):
 				"cost": flt(row.cost),
 				"amount": flt(row.cost),
 			}
-			if any(
-				cstr(copy.get(k) or "") != cstr(v or "") for k, v in values.items() if k in ("item", "account", "supplier")
-			) or flt(copy.cost) != flt(row.cost):
+			values.update({k: row.get(k) for k in currency_fields})
+			if (
+				any(
+					cstr(copy.get(k) or "") != cstr(v or "")
+					for k, v in values.items()
+					if k in ("item", "account", "supplier", "currency")
+				)
+				or flt(copy.cost) != flt(row.cost)
+				or any(flt(copy.get(k)) != flt(row.get(k)) for k in currency_fields if k != "currency")
+			):
 				frappe.db.set_value("Cost Table", copy.name, values, update_modified=False)
 			continue
 
@@ -266,6 +280,7 @@ def sync_costs_to_job(doc):
 				"cost": flt(row.cost),
 				"amount": flt(row.cost),
 				"ref_docname": doc.name,
+				**{k: row.get(k) for k in currency_fields},
 			}
 		)
 		new.db_insert()

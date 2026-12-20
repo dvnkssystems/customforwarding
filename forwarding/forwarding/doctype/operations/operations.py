@@ -1122,10 +1122,12 @@ def _invoice_from_today(target):
 
 @frappe.whitelist()
 def make_sales_invoice(source_name, target_doc=None, ignore_permissions=False):
-	# Only a submitted job is invoiced (R3-03); the invoice's validate says so too.
-	from forwarding.invoice_guard import assert_job_submitted
+	# Only a submitted job is invoiced (R3-03), and not while it is on hold
+	# (H5); the invoice's validate says so too.
+	from forwarding.invoice_guard import assert_job_not_on_hold, assert_job_submitted
 
 	assert_job_submitted(source_name, "Sales Invoice")
+	assert_job_not_on_hold(source_name, "Sales Invoice")
 
 	def postprocess(source, target):
 		set_missing_values(source, target)

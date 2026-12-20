@@ -1,0 +1,39 @@
+# Proposed for the Vue app (freight-lcs-vue, src/lib/finance.js) - Royal Eagle H13. Needs forwarding.api.finance.outstanding (this branch).
+--- a/src/lib/finance.js	2026-12-20 19:31:24
++++ b/src/lib/finance.js	2026-12-20 19:31:24
+@@ -1,4 +1,5 @@
+ import { db } from './frappeDb'
++import { callGet } from './frappe'
+ 
+ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+ 
+@@ -50,19 +51,18 @@
+ }
+ 
+ /**
+- * Outstanding receivables and payables, in company currency.
++ * Outstanding receivables and payables, in company currency, as the Accounts
++ * Receivable / Payable reports show them (Royal Eagle H13).
+  *
+- * ERPNext keeps `outstanding_amount` in the *party's* currency and ships no
+- * base-currency counterpart, so it is multiplied by the document's
+- * `conversion_rate`. Without that, foreign-currency invoices are silently added
+- * at face value — 55 AED and 524 USD purchase invoices here.
++ * Summing `outstanding_amount x conversion_rate` over invoices did not match
++ * the reports: it added every company together, left out unallocated
++ * advances, journal entries and opening balances, and drifted with exchange
++ * gains and losses. The server sums the Payment Ledger the reports read
++ * (forwarding.api.finance.outstanding), for the user's default company.
+  */
+-export async function fetchOutstanding() {
+-  const [receivable, payable] = await Promise.all([
+-    sumField('Sales Invoice', { MUL: ['outstanding_amount', 'conversion_rate'] }, { docstatus: 1 }),
+-    sumField('Purchase Invoice', { MUL: ['outstanding_amount', 'conversion_rate'] }, { docstatus: 1 })
+-  ])
+-  return { receivable, payable }
++export async function fetchOutstanding(company = null) {
++  const out = await callGet('forwarding.api.finance.outstanding', company ? { company } : {})
++  return { receivable: Number(out?.receivable) || 0, payable: Number(out?.payable) || 0 }
+ }
+ 
+ /** Revenue, cost and margin for the window. `base_*` is company currency. */
