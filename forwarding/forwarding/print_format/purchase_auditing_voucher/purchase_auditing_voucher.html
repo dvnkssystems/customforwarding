@@ -33,7 +33,6 @@
                 <th>Item Code</th>
                 <th>Item Name</th>
                 <th>UOM</th>
-                <th>Rejected Qty</th>
                 <th>Qty</th>
                 <th>Basic Rate</th>
                 <th>Amount</th>
@@ -44,7 +43,6 @@
                 <td>{{ item.item_code or "" }}</td>
                 <td>{{ item.item_name or "" }}</td>
                 <td>{{ item.uom or "" }}</td>
-                <td>{{ print_qty(item.rejected_qty) }}</td>
                 <td>{{ print_qty(item.qty) }}</td>
                 <td class="text-right" style="white-space: nowrap;">{{ quote_money(item.rate, doc.currency) }}</td>
                 <td class="text-right" style="white-space: nowrap;">{{ quote_money(item.amount, doc.currency) }}</td>

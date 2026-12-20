@@ -5,7 +5,9 @@ ledger for it, and the variance.
 
 It was a Query Report saved on the site with no filters defined, so any
 filter left blank raised KeyError (e.g. 'basis') and the report never ran.
-The same query now runs here, with every filter given a value.
+The same query now runs here, with every filter given a value. A Direct
+Payment's expense lines count in Actual Expense whatever their account type
+(S20), as in Estimation vs Actual.
 """
 
 import frappe
@@ -30,9 +32,21 @@ WITH job AS (
 	LEFT JOIN `tabGL Entry` g
 		ON  g.project = o.name
 		AND g.is_cancelled = 0
-		AND g.account IN (
-			SELECT name FROM `tabAccount`
-			WHERE account_type IN ('Income Account', 'Cost of Goods Sold')
+		AND (
+			g.account IN (
+				SELECT name FROM `tabAccount`
+				WHERE account_type IN ('Income Account', 'Cost of Goods Sold')
+			)
+			-- The expense lines of a submitted Direct Payment, on any Expense account
+			-- (S20). The GL rows of its Journal Entry are cancelled with it.
+			OR (
+				g.voucher_type = 'Journal Entry'
+				AND g.voucher_no IN (
+					SELECT dp.reference_id FROM `tabDirect Payment` dp
+					WHERE dp.docstatus = 1 AND dp.reference_doctype = 'Journal Entry'
+				)
+				AND g.account IN (SELECT name FROM `tabAccount` WHERE root_type = 'Expense')
+			)
 		)
 		AND (%(basis)s = 'Job Date' OR g.posting_date BETWEEN %(from_date)s AND %(to_date)s)
 	LEFT JOIN `tabAccount` a ON a.name = g.account

@@ -361,12 +361,18 @@ def _estimate(charges):
 	}
 
 
-def _actuals(invoices):
+def _actuals(invoices, job=None):
 	"""What has really been billed and booked (R3-35): submitted Sales
 	Invoices and Purchase Invoices for the job, net of VAT in the company
-	currency, credit / debit notes netted off (theirs is negative)."""
+	currency, credit / debit notes netted off (theirs is negative). What the
+	job's submitted Direct Payments paid is booked cost too (S20): they post
+	no Purchase Invoice, so nothing is counted twice."""
+	from forwarding.job_actuals import direct_payment_cost
+
 	billed = sum(flt(si.base_net_total) for si in invoices["sales"] if si.docstatus == 1)
 	booked = sum(flt(pi.base_net_total) for pi in invoices["purchase"] if pi.docstatus == 1)
+	if job:
+		booked += flt(direct_payment_cost([job]).get(job))
 	return {
 		"actual_billed": flt(billed, 2),
 		"actual_cost": flt(booked, 2),
@@ -390,7 +396,7 @@ def build(job):
 	submitted_si = [si for si in invoices["sales"] if si.docstatus == 1 and not si.is_return]
 	credit_notes = [si for si in invoices["sales"] if si.docstatus == 1 and si.is_return]
 	kpis, ctx = job_kpis(doc, documents, charges, linked, submitted_si, today, credit_notes)
-	kpis.update(_actuals(invoices))
+	kpis.update(_actuals(invoices, doc.name))
 
 	cutoffs = [
 		{

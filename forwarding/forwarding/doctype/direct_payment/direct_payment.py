@@ -45,6 +45,10 @@ class DirectPayment(Document):
 		"""Each charge's expense account, where the item has none of its own,
 		and the cash or bank account of a paid-from line left without one."""
 		for row in self.shipping_payment_request_details:
+			# A line naming its job but not the job's Project would post
+			# untagged, and never count in the job's actual cost (S20).
+			if not row.project and row.get("operations"):
+				row.project = job_project(row.operations)
 			if not row.account:
 				row.account = expense_account(row.item, row.project, self.company)
 		paid_from = None
@@ -92,6 +96,7 @@ class DirectPayment(Document):
 		jv_doc.submit()
 		# db_set: on_submit runs after the row is written, so assigning was lost.
 		self.db_set({"reference_doctype": "Journal Entry", "reference_id": jv_doc.name})
+		self.clear_job_pages()
 
 	def on_cancel(self):
 		"""Its Journal Entry goes with it. One made before the link was kept is
@@ -102,6 +107,20 @@ class DirectPayment(Document):
 		for name in names:
 			if frappe.db.get_value("Journal Entry", name, "docstatus") == 1:
 				frappe.get_doc("Journal Entry", name).cancel()
+		self.clear_job_pages()
+
+	def clear_job_pages(self):
+		"""What it paid is in its jobs' actual cost: their cached Job 360
+		pages are dropped."""
+		from forwarding.job_events import clear_job_cache
+
+		clear_job_cache(*{row.project for row in self.shipping_payment_request_details if row.project})
+
+
+def job_project(job):
+	"""The job's Project, or None when it has none."""
+	project = frappe.db.get_value("Operations", job, "project") or job
+	return project if frappe.db.exists("Project", project) else None
 
 
 def expense_account(item, job, company):
