@@ -251,3 +251,64 @@ class TestApply(unittest.TestCase):
 
 if __name__ == "__main__":
 	unittest.main()
+
+
+class TestJobRate(unittest.TestCase):
+	"""The job's own Exchange Rate on save (forwarding.job_currency.job_rate)."""
+
+	def rate(self, *args, found=3.75, **kwargs):
+		from forwarding.job_currency import job_rate
+
+		calls = []
+
+		def lookup():
+			calls.append(1)
+			return found
+
+		result = job_rate(*args, lookup=lookup, **kwargs)
+		return result, bool(calls)
+
+	def test_company_currency_is_1(self):
+		self.assertEqual(self.rate(HOME, HOME, 3.75, before_currency="USD")[0], (1.0, False))
+
+	def test_no_currency_is_1(self):
+		self.assertEqual(self.rate(None, HOME, 0)[0], (1.0, False))
+
+	def test_switched_to_usd_at_the_default_1_takes_the_days_rate(self):
+		(result, asked) = self.rate("USD", HOME, 1, before_currency=HOME, before_rate=1)
+		self.assertEqual(result, (3.75, False))
+		self.assertTrue(asked)
+
+	def test_new_usd_job_at_1_takes_the_days_rate(self):
+		self.assertEqual(self.rate("USD", HOME, 1, is_new=True)[0], (3.75, False))
+
+	def test_zero_takes_the_days_rate(self):
+		self.assertEqual(self.rate("USD", HOME, 0, before_currency="USD", before_rate=3.7)[0], (3.75, False))
+
+	def test_typed_rate_is_kept(self):
+		(result, asked) = self.rate("USD", HOME, 3.8, before_currency=HOME, before_rate=1)
+		self.assertEqual(result, (3.8, False))
+		self.assertFalse(asked)
+
+	def test_unchanged_foreign_job_keeps_its_rate(self):
+		(result, asked) = self.rate("USD", HOME, 3.7, before_currency="USD", before_rate=3.7)
+		self.assertEqual(result, (3.7, False))
+		self.assertFalse(asked)
+
+	def test_unchanged_foreign_job_at_1_is_left_alone(self):
+		# An older job already saved at 1 still saves; only a change is checked.
+		(result, asked) = self.rate("USD", HOME, 1, before_currency="USD", before_rate=1)
+		self.assertEqual(result, (1.0, False))
+		self.assertFalse(asked)
+
+	def test_old_currencys_rate_is_replaced_on_a_change(self):
+		self.assertEqual(self.rate("EUR", HOME, 3.75, before_currency="USD", before_rate=3.75, found=4.1)[0], (4.1, False))
+
+	def test_no_rate_found_refuses_1(self):
+		self.assertEqual(self.rate("USD", HOME, 1, before_currency=HOME, before_rate=1, found=0)[0], (1.0, True))
+
+	def test_no_rate_found_refuses_0(self):
+		self.assertEqual(self.rate("USD", HOME, 0, is_new=True, found=0)[0], (0.0, True))
+
+	def test_no_rate_found_keeps_an_old_typed_rate(self):
+		self.assertEqual(self.rate("EUR", HOME, 3.75, before_currency="USD", before_rate=3.75, found=0)[0], (3.75, False))

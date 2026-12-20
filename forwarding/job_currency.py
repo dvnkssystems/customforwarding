@@ -55,17 +55,25 @@ def apply(job):
 		job.currency = home
 	refuse_change_after_invoice(job)
 
-	if job.currency == home:
-		job.conversion_rate = 1
-	elif flt(job.get("conversion_rate")) <= 0:
+	before = job.get_doc_before_save()
+	rate, missing = job_rate(
+		job.currency,
+		home,
+		job.get("conversion_rate"),
+		before_currency=before.get("currency") if before else None,
+		before_rate=before.get("conversion_rate") if before else None,
+		is_new=not before,
+		lookup=lambda: line_currency.lookup_rate(job.currency, home, job.get("posting_date")),
+	)
+	if missing:
 		frappe.throw(
-			_("Enter the {0} from {1} to {2}: it must be more than 0.").format(
+			_("No exchange rate from {1} to {2} was found. Enter the {0}: it must be more than 0, and not 1 for another currency.").format(
 				_(job.meta.get_label("conversion_rate")), frappe.bold(job.currency), frappe.bold(home)
 			),
 			title=_("Exchange rate needed"),
 		)
+	job.conversion_rate = rate
 
-	before = job.get_doc_before_save()
 	old_parent = None
 	if before:
 		old_parent = (before.get("currency") or home, flt(before.get("conversion_rate")) or 1)
@@ -82,6 +90,36 @@ def apply(job):
 		default_rate=flt(job.conversion_rate) or 1,
 		old_parent=old_parent,
 	)
+
+
+def job_rate(currency, home, rate, before_currency=None, before_rate=None, is_new=False, lookup=None):
+	"""The job's Exchange Rate to keep, and whether one is still needed.
+
+	Returns (rate, missing). The company's currency is always 1. For another
+	currency the day's rate (`lookup()`, Currency Exchange) is taken when the
+	rate given can't be the real one:
+
+	* 0 or less;
+	* 1, on a new job or one whose currency just changed (the field's default,
+	  left as it was: a USD job silently at SAR 1 per USD);
+	* the old currency's rate, kept when the currency changed.
+
+	A rate typed for the new currency is kept. With no rate found, a rate of 0
+	or 1 is refused (missing=True); any other is kept.
+	"""
+	rate = flt(rate)
+	if not currency or currency == home:
+		return 1.0, False
+	changed = is_new or (before_currency or home) != currency
+	stale = rate <= 0 or (changed and (rate == 1 or (before_rate is not None and rate == flt(before_rate))))
+	if not stale:
+		return rate, False
+	found = flt(lookup()) if lookup else 0.0
+	if found > 0:
+		return found, False
+	if rate <= 0 or rate == 1:
+		return rate, True
+	return rate, False
 
 
 def _apply_job_currency_only(job, home, before):
