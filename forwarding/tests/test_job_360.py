@@ -340,6 +340,10 @@ class TestJob360(IntegrationTestCase):
 				"service_types",
 				"scopes_of_work",
 				"allowed_service_types",
+				"company",
+				"currency",
+				"conversion_rate",
+				"company_currency",
 			},
 		)
 
