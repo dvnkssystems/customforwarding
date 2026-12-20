@@ -15,8 +15,9 @@ What the mapping can and cannot carry:
   under-bill every foreign line.
 * A job has a currency of its own (forwarding.job_currency). When every priced
   line of the quote is in the same foreign currency, the job takes it, at the
-  lines' exchange rate, and each row keeps the quote's figures in it (rate x
-  units). Mixed currencies leave the job in company currency, as before.
+  lines' exchange rate. Mixed currencies leave the job in company currency.
+  Either way each estimate row keeps its quote line's currency, Ex Rate and
+  figures in it (rate x units; forwarding.line_currency, S20).
 * A quote line names its charge Item (R3-44), which the estimate row takes
   along with Est. Selling (the line's amount) and Est. Cost (its Est. Cost
   Amount). An older line has only free text: it lands in `item_name` and the
@@ -116,12 +117,24 @@ def _currency_from_quote(job, quote):
 
 
 def _charge_in_job_currency(job, line, row, home):
-	"""Est. Selling and Est. Cost in the job's currency: the quote's own
-	figures (rate x units) when the line is in that currency, else the row's
-	company figures at the job's rate, as the job's save would work them out."""
+	"""The row's line-currency figures. Since S20 each estimate row has its
+	own currency (forwarding.line_currency): the row takes the quote line's
+	currency and Ex Rate, and the quote's own figures (rate x units).
+
+	Before the migrate that adds those fields: in the job's currency, the
+	quote's figures when the line is in it, else the row's company figures at
+	the job's rate, as the job's save would work them out."""
+	units = flt(line.get("units") or 1)
+	if row.meta.has_field("currency"):
+		currency = line.get("currency") or home
+		rate = 1 if currency == home else flt(line.get("ex_rate"))
+		if rate > 0:
+			row.currency, row.exchange_rate = currency, rate
+			row.rate_in_currency = flt(flt(line.get("rate")) * units, row.precision("rate_in_currency"))
+			row.cost_in_currency = flt(flt(line.get("est_cost")) * units, row.precision("cost_in_currency"))
+			return
 	currency = job.get("currency") or home
 	if currency != home and (line.get("currency") or home) == currency:
-		units = flt(line.get("units") or 1)
 		row.rate_in_currency = flt(flt(line.get("rate")) * units, row.precision("rate_in_currency"))
 		row.cost_in_currency = flt(flt(line.get("est_cost")) * units, row.precision("cost_in_currency"))
 		return

@@ -9,10 +9,12 @@
   "item_name",
   "supplier",
   "account",
-  "cost",
-  "rate",
+  "currency",
+  "exchange_rate",
   "cost_in_currency",
   "rate_in_currency",
+  "cost",
+  "rate",
   "amount",
   "paid_amount",
   "pending_amount",
@@ -25,6 +27,7 @@
  ],
  "fields": [
   {
+   "columns": 2,
    "fieldname": "item",
    "fieldtype": "Link",
    "in_list_view": 1,
@@ -42,6 +45,7 @@
    "read_only": 1
   },
   {
+   "columns": 1,
    "description": "Who the cost is bought from. New rows on a Transportation or Custom Clearance default to its transporter / broker.",
    "fieldname": "supplier",
    "fieldtype": "Link",
@@ -51,6 +55,7 @@
    "search_index": 1
   },
   {
+   "columns": 1,
    "description": "The Item's default expense account for the company.",
    "fieldname": "account",
    "fieldtype": "Link",
@@ -60,6 +65,44 @@
    "read_only": 1
   },
   {
+   "columns": 1,
+   "description": "The currency of this line's Est. Cost and Est. Selling (Line Currency). Empty: the job's currency, else the company's.",
+   "fieldname": "currency",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Currency",
+   "options": "Currency"
+  },
+  {
+   "columns": 1,
+   "description": "Company currency per 1 unit of the line's currency, from Currency Exchange when the currency is chosen; editable. 1 for the company's currency.",
+   "fieldname": "exchange_rate",
+   "fieldtype": "Float",
+   "in_list_view": 1,
+   "label": "Exchange Rate",
+   "precision": "9"
+  },
+  {
+   "columns": 1,
+   "description": "Est. Cost in the line's currency. Est. Cost is this times the line's Exchange Rate.",
+   "fieldname": "cost_in_currency",
+   "fieldtype": "Currency",
+   "in_list_view": 1,
+   "label": "Est. Cost (Line Currency)",
+   "options": "currency"
+  },
+  {
+   "columns": 1,
+   "description": "Est. Selling in the line's currency. Est. Selling is this times the line's Exchange Rate.",
+   "fieldname": "rate_in_currency",
+   "fieldtype": "Currency",
+   "in_list_view": 1,
+   "label": "Est. Selling (Line Currency)",
+   "options": "currency"
+  },
+  {
+   "columns": 1,
+   "description": "In company currency: Est. Cost (Line Currency) x Exchange Rate. Totals, margins and reports add this up.",
    "fetch_from": "item.last_purchase_rate",
    "fetch_if_empty": 1,
    "fieldname": "cost",
@@ -68,28 +111,14 @@
    "label": "Est. Cost"
   },
   {
+   "columns": 1,
+   "description": "In company currency: Est. Selling (Line Currency) x Exchange Rate. Totals, margins and reports add this up.",
    "fetch_from": "item.standard_rate",
    "fetch_if_empty": 1,
    "fieldname": "rate",
    "fieldtype": "Currency",
    "in_list_view": 1,
    "label": "Est. Selling"
-  },
-  {
-   "description": "Est. Cost in the job's currency. Est. Cost is this times the job's Exchange Rate.",
-   "fieldname": "cost_in_currency",
-   "fieldtype": "Currency",
-   "in_list_view": 1,
-   "label": "Est. Cost (Job Currency)",
-   "options": "currency"
-  },
-  {
-   "description": "Est. Selling in the job's currency. Est. Selling is this times the job's Exchange Rate.",
-   "fieldname": "rate_in_currency",
-   "fieldtype": "Currency",
-   "in_list_view": 1,
-   "label": "Est. Selling (Job Currency)",
-   "options": "currency"
   },
   {
    "description": "Equals Cost: the buying amount of the row.",
@@ -146,7 +175,7 @@
  "index_web_pages_for_search": 1,
  "istable": 1,
  "links": [],
- "modified": "2026-12-20 12:00:00.000000",
+ "modified": "2026-12-20 20:00:00.000000",
  "modified_by": "Administrator",
  "module": "Forwarding",
  "name": "Cost Table",

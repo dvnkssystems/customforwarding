@@ -583,6 +583,9 @@ def _child_rows(parents):
 		("Operations Service", ["name", "parent", "parenttype", "activity_code", "idx"]),
 		("Job Scope Of Work", ["name", "parent", "parenttype", "scope_of_work", "idx"]),
 	):
+		if child == "Cost Table":
+			# Each line's own currency (forwarding.line_currency, S20), once migrated.
+			fields = fields + [f for f in ("currency", "exchange_rate") if frappe.get_meta(child).has_field(f)]
 		table = frappe.qb.DocType(child)
 		rows = (
 			frappe.qb.from_(table)
@@ -651,9 +654,13 @@ def _charges(doc, linked, children):
 			"supplier": r.get("supplier") or None,
 			"cost": flt(r.cost),
 			"rate": flt(r.rate),
-			# The job's own currency (job_currency.py); empty on rows of linked records.
+			# In the line's currency (line_currency.py).
 			"cost_in_currency": flt(r.get("cost_in_currency")),
 			"rate_in_currency": flt(r.get("rate_in_currency")),
+			# The line's own currency and rate (line_currency.py); empty before
+			# the migrate that adds them, when the figures are in the job's.
+			"currency": r.get("currency") or None,
+			"exchange_rate": flt(r.get("exchange_rate")) or None,
 			"amount": flt(r.cost),
 			"paid_amount": flt(r.paid_amount),
 			"received_amount": flt(r.received_amount),
