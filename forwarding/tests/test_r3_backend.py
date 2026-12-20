@@ -539,9 +539,20 @@ class TestQuoteSubmitChecks(R3BackendCase):
 	def test_every_problem_in_one_message(self):
 		from forwarding.tests.test_job_360 import CUSTOMER
 
-		q = quote(customer=CUSTOMER, validity=None, items=[{"description": "Freight", "rate": 0}, {"item": "Air Freight", "rate": 0}])
+		from forwarding.quote import before_submit
+
+		# A line at 0 no longer saves (H15), so the submit check is run on the
+		# unsaved quote: it still lists every problem at once.
+		q = frappe.get_doc(
+			{
+				"doctype": "Quote",
+				"customer": CUSTOMER,
+				"mode": "SEA",
+				"items": [{"description": "Freight", "rate": 0, "idx": 1}, {"item": "Air Freight", "rate": 0, "idx": 2}],
+			}
+		)
 		with self.assertRaises(frappe.ValidationError) as caught:
-			q.submit()
+			before_submit(q)
 		message = str(caught.exception)
 		for part in (
 			"Value missing for Quote: Validity",
@@ -550,7 +561,8 @@ class TestQuoteSubmitChecks(R3BackendCase):
 			"The total is 0",
 		):
 			self.assertIn(part, message)
-		self.assertEqual(frappe.db.get_value("Quote", q.name, "docstatus"), 0)
+		with self.assertRaisesRegex(frappe.ValidationError, "rate or amount of 0"):
+			quote(quote_to="Prospect", lead=a_lead().name, items=[{"description": "Freight", "rate": 0}])
 
 	def test_no_rows_is_refused(self):
 		from forwarding.tests.test_job_360 import CUSTOMER

@@ -281,6 +281,11 @@ def report_rows(jobs):
 	booked = {job: out[job] for job in out if job in actuals}
 	cost = billed_by_row("Purchase Invoice", booked) if booked else {}
 	income = billed_by_row("Sales Invoice", booked) if booked else {}
+	# A Direct Payment's line goes on the job's first row for its item.
+	for line in direct_payment_lines(list(booked)):
+		row = next((r.name for r in booked[line.job] if line.item and r.item == line.item), None)
+		if row:
+			cost[row] = cost.get(row, 0) + flt(line.amount)
 	for job, rows in out.items():
 		for row in rows:
 			row.actual_cost = flt(cost.get(row.name), 2)
@@ -294,6 +299,41 @@ def report_rows(jobs):
 			label = _("Other, not in the estimate")
 			rows.append(frappe._dict(dict.fromkeys(REPORT_AMOUNTS, 0), item_name=label, account=label, **other))
 	return out
+
+
+def direct_payment_lines(jobs):
+	"""The charge lines of submitted Direct Payments booked to the jobs, by
+	their Project (a job's Project is named after it): [{job, item, amount}].
+	A Direct Payment books them straight to expense through its own Journal
+	Entry, with no Purchase Invoice, so they count once, beside the bills; a
+	cancelled one counts no more."""
+	jobs = [j for j in jobs or [] if j]
+	if not jobs:
+		return []
+	dp = frappe.qb.DocType("Direct Payment")
+	line = frappe.qb.DocType("Shipment Request Details")
+	return (
+		frappe.qb.from_(line)
+		.join(dp)
+		.on(dp.name == line.parent)
+		.select(line.project.as_("job"), line.item, line.amount)
+		.where(
+			(line.parenttype == "Direct Payment")
+			& (line.parentfield == "shipping_payment_request_details")
+			& (dp.docstatus == 1)
+			& line.project.isin(jobs)
+		)
+		.orderby(line.idx)
+		.run(as_dict=True)
+	)
+
+
+def direct_payment_cost(jobs):
+	"""{job: what its submitted Direct Payments paid}, jobs with none left out."""
+	out = {}
+	for line in direct_payment_lines(jobs):
+		out[line.job] = flt(out.get(line.job, 0) + flt(line.amount), 2)
+	return {job: amount for job, amount in out.items() if amount}
 
 
 def report_totals(rows):

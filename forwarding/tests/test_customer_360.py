@@ -77,16 +77,22 @@ def make_quote(customer, validity_in_days=None, submit=False, **values):
 		values["items"] = [
 			{"item": "Air Freight", **row} for row in (values.get("items") or [{"description": "Freight", "rate": 100, "units": 1}])
 		]
+	validity = add_days(nowdate(), validity_in_days) if validity_in_days is not None else None
+	# A new quote cannot be given a past validity (H15): one that has lapsed
+	# is made valid, then dated back.
+	lapsed = validity is not None and validity_in_days < 0
 	quote = frappe.get_doc(
 		{
 			"doctype": "Quote",
 			"customer": customer,
 			"date": nowdate(),
-			"validity": add_days(nowdate(), validity_in_days) if validity_in_days is not None else None,
+			"validity": nowdate() if lapsed else validity,
 			"mode": "SEA",
 			**values,
 		}
 	).insert(ignore_permissions=True)
+	if lapsed:
+		quote.db_set("validity", validity, update_modified=False)
 	if submit:
 		quote.submit()
 	return quote

@@ -1,6 +1,7 @@
 # Copyright (c) 2026, DVNKS Systems and contributors
 """Expense Claim from a job: it opens on the job's project, branch and cost
-center, so the expense counts against the job (C10, retest 17 Dec)."""
+center, so the expense counts against the job (C10, retest 17 Dec), and owes
+it on the job's branch payable account (S20)."""
 
 import erpnext
 import frappe
@@ -35,7 +36,31 @@ def make_expense_claim(source_name, target_doc=None):
 		},
 	)
 	_fill(claim.append("expenses", {}), job_values)
+	payable_from_job_branch(claim)
 	return claim
+
+
+def payable_from_job_branch(doc, method=None):
+	"""before_validate: the claim owes on its job's branch payable account,
+	else its own branch's. The company's Expense Claim default named one
+	branch's account for every claim, so a Riyadh job's claim took Jeddah's
+	(S20). An account someone picked (an employee's own) is kept."""
+	from forwarding.party_accounts import payable_from_branch
+
+	payable_from_branch(doc, "payable_account", job_branch(doc) or doc.get("branch"))
+
+
+def job_branch(doc):
+	"""The Branch of the job the claim is for: its Project, else a line's,
+	is the job's (named after it) or the job's own Project."""
+	projects = [doc.get("project"), *(row.get("project") for row in doc.get("expenses") or [])]
+	for project in filter(None, projects):
+		branch = frappe.db.get_value("Operations", project, "branch") or frappe.db.get_value(
+			"Operations", {"project": project}, "branch"
+		)
+		if branch:
+			return branch
+	return None
 
 
 def _fill(doc, values):

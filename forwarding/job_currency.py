@@ -15,6 +15,11 @@ estimate row the same two figures in the job's currency (`rate_in_currency`,
   job-currency figures worked back from them, and keeps its own.
 * Once a submitted Sales Invoice is linked, the currency and rate are fixed:
   that invoice was raised at them.
+
+Since S20 each estimate line has a currency and rate of its own
+(forwarding.line_currency): the line figures are in the line's currency. A
+line with none takes the job's, so the job's currency is now the default for
+its lines and the currency its Sales Invoice is raised in.
 """
 
 import frappe
@@ -36,7 +41,13 @@ def is_foreign(job):
 
 
 def apply(job):
-	"""Called from Operations.validate, once the company is known."""
+	"""Called from Operations.validate, once the company is known.
+
+	The job's own Currency and Exchange Rate here; each estimate line's
+	currency, rate and company figures in forwarding.line_currency, where a
+	line with no currency of its own takes the job's."""
+	from forwarding import line_currency
+
 	home = company_currency(job.company)
 	if not home:
 		return
@@ -44,22 +55,80 @@ def apply(job):
 		job.currency = home
 	refuse_change_after_invoice(job)
 
-	if job.currency == home:
-		job.conversion_rate = 1
-		for row in job.get("cost_table") or []:
-			for base, twin in PAIRS:
-				row.set(twin, flt(row.get(base)))
-		return
-
-	rate = flt(job.get("conversion_rate"))
-	if rate <= 0:
+	before = job.get_doc_before_save()
+	rate, missing = job_rate(
+		job.currency,
+		home,
+		job.get("conversion_rate"),
+		before_currency=before.get("currency") if before else None,
+		before_rate=before.get("conversion_rate") if before else None,
+		is_new=not before,
+		lookup=lambda: line_currency.lookup_rate(job.currency, home, job.get("posting_date")),
+	)
+	if missing:
 		frappe.throw(
-			_("Enter the {0} from {1} to {2}: it must be more than 0.").format(
+			_("No exchange rate from {1} to {2} was found. Enter the {0}: it must be more than 0, and not 1 for another currency.").format(
 				_(job.meta.get_label("conversion_rate")), frappe.bold(job.currency), frappe.bold(home)
 			),
 			title=_("Exchange rate needed"),
 		)
-	before = job.get_doc_before_save()
+	job.conversion_rate = rate
+
+	old_parent = None
+	if before:
+		old_parent = (before.get("currency") or home, flt(before.get("conversion_rate")) or 1)
+
+	if not frappe.get_meta("Cost Table").has_field("currency"):
+		# Before the migrate that adds a currency per line: every line is in
+		# the job's currency (PR #79).
+		_apply_job_currency_only(job, home, before)
+		return
+	line_currency.apply(
+		job,
+		home=home,
+		default_currency=job.currency,
+		default_rate=flt(job.conversion_rate) or 1,
+		old_parent=old_parent,
+	)
+
+
+def job_rate(currency, home, rate, before_currency=None, before_rate=None, is_new=False, lookup=None):
+	"""The job's Exchange Rate to keep, and whether one is still needed.
+
+	Returns (rate, missing). The company's currency is always 1. For another
+	currency the day's rate (`lookup()`, Currency Exchange) is taken when the
+	rate given can't be the real one:
+
+	* 0 or less;
+	* 1, on a new job or one whose currency just changed (the field's default,
+	  left as it was: a USD job silently at SAR 1 per USD);
+	* the old currency's rate, kept when the currency changed.
+
+	A rate typed for the new currency is kept. With no rate found, a rate of 0
+	or 1 is refused (missing=True); any other is kept.
+	"""
+	rate = flt(rate)
+	if not currency or currency == home:
+		return 1.0, False
+	changed = is_new or (before_currency or home) != currency
+	stale = rate <= 0 or (changed and (rate == 1 or (before_rate is not None and rate == flt(before_rate))))
+	if not stale:
+		return rate, False
+	found = flt(lookup()) if lookup else 0.0
+	if found > 0:
+		return found, False
+	if rate <= 0 or rate == 1:
+		return rate, True
+	return rate, False
+
+
+def _apply_job_currency_only(job, home, before):
+	if job.currency == home:
+		for row in job.get("cost_table") or []:
+			for base, twin in PAIRS:
+				row.set(twin, flt(row.get(base)))
+		return
+	rate = flt(job.conversion_rate)
 	rate_changed = not before or flt(before.get("conversion_rate")) != rate or before.get("currency") != job.currency
 	old_rows = {r.name: r for r in (before.get("cost_table") or [])} if before else {}
 	for row in job.get("cost_table") or []:
@@ -122,10 +191,24 @@ def invoice_in_job_currency(job, invoice):
 
 
 def invoice_rate(job, row):
-	"""The invoice line's rate for an estimate row: its Est. Selling in job
-	currency when the invoice is in that currency (invoice_in_job_currency),
-	else its Est. Selling."""
-	return flt(row.get("rate_in_currency")) if is_foreign(job) else flt(row.rate)
+	"""The invoice line's rate for an estimate row. An invoice is in one
+	currency: the job's when that is foreign (invoice_in_job_currency), else
+	the company's. A row in that currency gives its own figure; a row in any
+	other gives its company figure at the job's rate (forwarding.line_currency)."""
+	from forwarding.line_currency import amount_in
+
+	if not is_foreign(job):
+		return flt(row.rate)
+	# A row from before lines had a currency is in the job's.
+	line_currency = row.get("currency") or job.currency
+	return amount_in(
+		job.currency,
+		line_currency,
+		row.get("rate_in_currency"),
+		row.rate,
+		job.conversion_rate,
+		row.precision("rate_in_currency") or 2,
+	)
 
 
 def from_quote_lines(lines, home):

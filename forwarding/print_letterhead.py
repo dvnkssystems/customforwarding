@@ -28,6 +28,14 @@ def _company_address_line(company):
 
 	name = (get_company_address(company) or frappe._dict()).get("company_address")
 	if not name:
+		# An address linked to the Company but not marked "Your Company Address".
+		name = frappe.db.get_value(
+			"Dynamic Link",
+			{"parenttype": "Address", "link_doctype": "Company", "link_name": company},
+			"parent",
+			order_by="creation asc",
+		)
+	if not name:
 		return ""
 	fields = ["address_line1", "address_line2", "city", "state", "pincode"]
 	meta = frappe.get_meta("Address")
@@ -47,7 +55,9 @@ def letterhead_company(doc=None, company=None):
 	meta = frappe.get_meta("Company")
 	fields = [
 		f
-		for f in ("company_name", "company_arabic_name", "tax_id", "cr_number", "email", "phone_no", "website")
+		for f in (
+			"company_name", "company_arabic_name", "tax_id", "cr_number", "email", "phone_no", "website", "company_logo",
+		)
 		if meta.has_field(f)
 	]
 	c = frappe.db.get_value("Company", company, fields, as_dict=True) or frappe._dict()
@@ -61,6 +71,7 @@ def letterhead_company(doc=None, company=None):
 		phone=c.get("phone_no") or "",
 		website=website,
 		address=_company_address_line(company),
+		logo=c.get("company_logo") or "",
 	)
 
 
