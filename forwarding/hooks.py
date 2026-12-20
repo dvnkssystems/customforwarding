@@ -190,6 +190,7 @@ doc_events = {
 			"forwarding.purchase_invoice.fill_from_job",
 			"forwarding.invoice_currency.fill_exchange_rate",
 			"forwarding.party_accounts.credit_to_in_bill_currency",
+			"forwarding.party_accounts.credit_to_from_branch",
 			"forwarding.purchase_invoice.due_from_credit_period",
 			"forwarding.invoice_dates.keep_due_date",
 		],
@@ -222,6 +223,9 @@ doc_events = {
 		"on_submit": ["forwarding.job_events.on_payment_change", "forwarding.job_actuals.on_payment_change"],
 		"on_cancel": ["forwarding.job_events.on_payment_change", "forwarding.job_actuals.on_payment_change"],
 		"on_update_after_submit": "forwarding.job_actuals.on_payment_reconciled",
+	},
+	"Expense Claim": {
+		"before_validate": "forwarding.expense_claim.payable_from_job_branch",
 	},
 	"Unreconcile Payment": {
 		"on_submit": "forwarding.job_actuals.on_payment_change",
