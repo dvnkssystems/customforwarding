@@ -372,11 +372,13 @@ class TestDuplicateQuote(P1TestCase):
 				"doctype": "Quote",
 				"customer": customer,
 				"mode": "SEA",
-				"date": add_days(nowdate(), -40),
-				"validity": add_days(nowdate(), -26),
+				"date": nowdate(),
+				"validity": nowdate(),
 				"items": [{"description": "Ocean Freight", "rate": 100, "units": 1, "amount": 100}],
 			}
 		).insert(ignore_permissions=True)
+		# A past validity is refused on a new quote (H15): date it back after.
+		old.db_set({"date": add_days(nowdate(), -40), "validity": add_days(nowdate(), -26)}, update_modified=False)
 
 		name = duplicate_quote(old.name)
 		copy = frappe.get_doc("Quote", name)

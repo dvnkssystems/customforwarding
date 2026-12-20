@@ -5,7 +5,12 @@ A Quote is submittable: submitting it approves it and locks its prices
 (Draft -> Submitted). Only a submitted quote whose validity has not passed
 makes a job (`assert_can_make_job`, called by quote_to_job). Validity can still
 be extended on a submitted quote (the field is allow_on_submit), which makes it
-usable again.
+usable again. Validity is never before the quote date nor in the past when it
+is set or changed, and no charge line is at 0 (Royal Eagle H15).
+
+A charge line with no rate takes it from the selling price list; its VAT
+follows the charge's Item Tax Template and the company's default sales tax
+template, as the invoice will (Royal Eagle H2).
 
 `Quote` is a custom DocType with no controller class, so these run as
 doc_events (hooks.py).
@@ -34,7 +39,238 @@ def validate(doc, method=None):
 	set_status(doc)
 	set_party(doc)
 	set_mode(doc)
+	fill_rates(doc)
 	set_amounts(doc)
+	check_validity_and_lines(doc)
+
+
+def check_validity_and_lines(doc):
+	"""A quote's Validity is not before its date nor in the past, checked when
+	the quote is new or its Validity or Date changes (Royal Eagle H15), and no
+	charge line is at zero rate or amount. Every problem in one message.
+
+	An older draft whose validity has since passed still saves while nobody
+	touches its dates; submitting it is refused by before_submit. Quotes
+	brought in by Data Import or a patch (history) are not checked."""
+	if frappe.flags.in_import or frappe.flags.in_patch or frappe.flags.in_migrate:
+		return
+	problems = []
+	dates_changed = doc.is_new() or doc.has_value_changed("validity") or doc.has_value_changed("date")
+	if doc.get("validity") and dates_changed:
+		problems.extend(validity_problems(doc))
+	for row in doc.get("items") or []:
+		if not flt(row.get("rate")) or not flt(row.get("amount")):
+			problems.append(
+				_("Row {0}: {1} has a rate or amount of 0. Enter a rate or remove the line.").format(
+					row.idx, frappe.bold(row.get("description") or row.get("item") or _("Charge"))
+				)
+			)
+	if problems:
+		frappe.throw("<br>".join(problems), title=_("Check the quote"))
+
+
+def validity_problems(doc):
+	validity = getdate(doc.validity)
+	quote_date = getdate(doc.get("date") or nowdate())
+	if validity < quote_date:
+		return [
+			_("Validity {0} is before the quote date {1}.").format(formatdate(validity), formatdate(quote_date))
+		]
+	if is_expired(validity):
+		return [_("Validity {0} is in the past. Choose today or a later date.").format(formatdate(validity))]
+	return []
+
+
+def before_update_after_submit(doc, method=None):
+	"""Validity stays editable on a submitted quote (to extend it); it cannot be
+	moved into the past or before the quote date (H15)."""
+	if doc.get("validity") and doc.has_value_changed("validity"):
+		problems = validity_problems(doc)
+		if problems:
+			frappe.throw("<br>".join(problems), title=_("Check the quote"))
+
+
+# Rates and VAT on the charge lines (Royal Eagle H2) ---------------------------
+
+
+def _company(doc=None):
+	import erpnext
+
+	return (doc and doc.get("company")) or erpnext.get_default_company()
+
+
+def selling_price_list(doc):
+	"""The quote's selling price list: its own, the customer's default, else
+	Selling Settings'. Only an enabled selling price list counts."""
+	customer = doc.get("customer") if doc.get("quote_to") != PROSPECT else None
+	for name in (
+		doc.get("selling_price_list"),
+		frappe.db.get_value("Customer", customer, "default_price_list") if customer else None,
+		frappe.db.get_single_value("Selling Settings", "selling_price_list"),
+	):
+		if name and frappe.db.get_value("Price List", name, ["enabled", "selling"]) == (1, 1):
+			return name
+	return None
+
+
+def item_price(item, price_list, customer=None, date=None, currency=None):
+	"""The selling Item Price for `item` on `price_list` valid on `date`, as
+	{"rate", "currency"}, or None. A customer's own price beats the general
+	one, a price in `currency` beats another, the latest valid_from wins."""
+	if not (item and price_list):
+		return None
+	date = getdate(date or nowdate())
+	prices = frappe.get_all(
+		"Item Price",
+		filters={"item_code": item, "price_list": price_list, "selling": 1},
+		fields=["price_list_rate", "currency", "customer", "valid_from", "valid_upto"],
+	)
+	prices = [
+		p
+		for p in prices
+		if (not p.customer or p.customer == customer)
+		and (not p.valid_from or getdate(p.valid_from) <= date)
+		and (not p.valid_upto or getdate(p.valid_upto) >= date)
+		and flt(p.price_list_rate) > 0
+	]
+	if not prices:
+		return None
+	prices.sort(
+		key=lambda p: (
+			bool(customer and p.customer == customer),
+			bool(currency and p.currency == currency),
+			getdate(p.valid_from) if p.valid_from else getdate("1900-01-01"),
+		),
+		reverse=True,
+	)
+	return frappe._dict(rate=flt(prices[0].price_list_rate), currency=prices[0].currency)
+
+
+def fill_rates(doc):
+	"""A line with a charge Item and no rate takes the Item Price from the
+	quote's selling price list (H2). A rate already on the line is never
+	replaced: rates are typed by hand where there is no price (ONE Freight)."""
+	rows = [r for r in doc.get("items") or [] if r.get("item") and not flt(r.get("rate"))]
+	if not rows:
+		return
+	price_list = selling_price_list(doc)
+	if not price_list:
+		return
+	if doc.meta.has_field("selling_price_list") and not doc.get("selling_price_list"):
+		doc.selling_price_list = price_list
+	import erpnext
+
+	company_currency = erpnext.get_default_currency()
+	customer = doc.get("customer") if doc.get("quote_to") != PROSPECT else None
+	for row in rows:
+		price = item_price(row.item, price_list, customer, doc.get("date"), row.get("currency"))
+		if not price:
+			continue
+		row.rate = price.rate
+		if price.currency and price.currency != row.get("currency"):
+			row.currency = price.currency
+			row.ex_rate = 1 if price.currency == company_currency else _exchange_rate(
+				price.currency, company_currency, doc.get("date")
+			)
+
+
+def _exchange_rate(from_currency, to_currency, date=None):
+	from erpnext.setup.utils import get_exchange_rate
+
+	return flt(get_exchange_rate(from_currency, to_currency, date or nowdate())) or 1
+
+
+def _sales_tax_rates(company, tax_category=None):
+	"""{account: rate} of the company's default Sales Taxes and Charges
+	Template (its tax category's first), On Net Total rows only. None when the
+	company has no default template."""
+	filters = {"company": company, "disabled": 0}
+	name = None
+	if tax_category:
+		name = frappe.db.get_value("Sales Taxes and Charges Template", {**filters, "tax_category": tax_category}, "name")
+	name = name or frappe.db.get_value("Sales Taxes and Charges Template", {**filters, "is_default": 1}, "name")
+	if not name:
+		return None
+	rows = frappe.get_all(
+		"Sales Taxes and Charges",
+		filters={"parent": name, "parenttype": "Sales Taxes and Charges Template", "charge_type": "On Net Total"},
+		fields=["account_head", "rate"],
+	)
+	return {r.account_head: flt(r.rate) for r in rows}
+
+
+def _item_tax_rates(item, company, tax_category=None, date=None):
+	"""{account: rate} of the Item Tax Template the charge carries for this
+	company (the Item's own, else its Item Group's): the tax category's row
+	first, then one with no category, latest valid_from. None when it has none."""
+	date = getdate(date or nowdate())
+	item_group = frappe.db.get_value("Item", item, "item_group")
+	for parenttype, parent in (("Item", item), ("Item Group", item_group)):
+		if not parent:
+			continue
+		rows = frappe.get_all(
+			"Item Tax",
+			filters={"parent": parent, "parenttype": parenttype},
+			fields=["item_tax_template", "tax_category", "valid_from", "idx"],
+			order_by="idx asc",
+		)
+		rows = [
+			r
+			for r in rows
+			if r.item_tax_template
+			and (not r.valid_from or getdate(r.valid_from) <= date)
+			and (r.tax_category or None) in (tax_category or None, None)
+			and frappe.db.get_value("Item Tax Template", r.item_tax_template, "company") == company
+		]
+		if not rows:
+			continue
+		rows.sort(
+			key=lambda r: (
+				bool(tax_category and r.tax_category == tax_category),
+				getdate(r.valid_from) if r.valid_from else getdate("1900-01-01"),
+				-r.idx,
+			),
+			reverse=True,
+		)
+		details = frappe.get_all(
+			"Item Tax Template Detail", filters={"parent": rows[0].item_tax_template}, fields=["tax_type", "tax_rate"]
+		)
+		return {d.tax_type: flt(d.tax_rate) for d in details}
+	return None
+
+
+def line_vat_rate(item, company, tax_category=None, date=None):
+	"""The VAT % a charge line carries, worked out as ERPNext does on the
+	invoice: the company's default sales tax rates, each account overridden
+	by the charge's Item Tax Template. None when neither exists, so the line's
+	own VAT tick decides."""
+	if not (item and company):
+		return None
+	default = _sales_tax_rates(company, tax_category)
+	by_item = _item_tax_rates(item, company, tax_category, date)
+	if default is None and by_item is None:
+		return None
+	if default is None:
+		return flt(sum(by_item.values()))
+	by_item = by_item or {}
+	return flt(sum(by_item.get(account, rate) for account, rate in default.items()))
+
+
+@frappe.whitelist()
+def line_defaults(item, customer=None, price_list=None, currency=None, date=None):
+	"""For the quote form when a charge is picked: the price list rate (None
+	without an Item Price) and the VAT % the line will carry."""
+	frappe.has_permission("Quote", "read", throw=True)
+	doc = frappe._dict(customer=customer, quote_to="Customer", selling_price_list=price_list, date=date or nowdate())
+	price_list = selling_price_list(doc)
+	price = item_price(item, price_list, customer, doc.date, currency)
+	tax_category = frappe.db.get_value("Customer", customer, "tax_category") if customer else None
+	return {
+		"price_list": price_list,
+		"rate": price.rate if price else None,
+		"currency": price.currency if price else None,
+		"vat_rate": line_vat_rate(item, _company(), tax_category, doc.date),
+	}
 
 
 def set_mode(doc):
@@ -73,6 +309,11 @@ def set_amounts(doc):
 
 	company_currency = erpnext.get_default_currency()
 	missing = []
+	company = _company(doc)
+	customer = doc.get("customer") if doc.get("quote_to") != PROSPECT else None
+	tax_category = frappe.db.get_value("Customer", customer, "tax_category") if customer else None
+	vat_rates = {}
+	has_vat_rate = frappe.get_meta("Quote Item").has_field("vat_rate")
 	names = {}
 	items = {r.item for r in doc.get("items") or [] if r.get("item")}
 	if items:
@@ -94,7 +335,19 @@ def set_amounts(doc):
 				continue
 		ex = flt(row.ex_rate)
 		row.amount = flt(flt(row.units) * flt(row.rate) * ex, 2)
-		row.vat = flt(row.amount * VAT_RATE, 2) if row.get("has_vat") else 0
+		# VAT follows the charge's tax template and the company default (H2);
+		# the line's own tick only where neither says anything.
+		# A free-text line with no charge Item keeps its tick.
+		if row.get("item") and row.item not in vat_rates:
+			vat_rates[row.item] = line_vat_rate(row.item, company, tax_category, doc.get("date"))
+		rate = vat_rates.get(row.item) if row.get("item") else None
+		if rate is None:
+			rate = VAT_RATE * 100 if row.get("has_vat") else 0
+		else:
+			row.has_vat = 1 if rate else 0
+		if has_vat_rate:
+			row.vat_rate = rate
+		row.vat = flt(row.amount * rate / 100, 2)
 		row.cost_amount = flt(flt(row.units) * flt(row.get("est_cost")) * ex, 2)
 		sub_total += row.amount
 		total_vat += row.vat

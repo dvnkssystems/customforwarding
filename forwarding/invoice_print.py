@@ -264,6 +264,19 @@ def _line_vat(doc):
 	return vat
 
 
+def vat_or_blank(*values):
+	"""The first real VAT number among `values`, else "". Empty, "None" /
+	"null" text (imported data) and placeholders of zeros are no number, so a
+	buyer without one prints blank, never "None" (Royal Eagle H4)."""
+	for value in values:
+		text = cstr(value).strip()
+		if text.lower() in ("none", "null", "nan", "undefined"):
+			continue
+		if text.strip("0 .-"):
+			return text
+	return ""
+
+
 def get_tax_invoice_context(doc):
 	"""Everything the Freight Tax Invoice print format shows."""
 	company = _values("Company", doc.company, ["company_name", "tax_id", "company_arabic_name", "address_arabic"])
@@ -272,8 +285,8 @@ def get_tax_invoice_context(doc):
 	)
 	# The customer form's "VAT Registration Number" is its own field; many
 	# customers have only that one (ONE Freight, 2 Nov: buyer VAT printed "-").
-	customer_tax_id = (
-		doc.get("tax_id") or customer.get("tax_id") or customer.get("custom_vat_registration_number")
+	customer_tax_id = vat_or_blank(
+		doc.get("tax_id"), customer.get("tax_id"), customer.get("custom_vat_registration_number")
 	)
 
 	job = frappe._dict()
@@ -313,7 +326,7 @@ def get_tax_invoice_context(doc):
 
 	seller_name = company.get("company_name") or doc.company
 	header = company_header(doc.company)
-	seller_tax_id = doc.get("company_tax_id") or company.get("tax_id") or header.tax_id or ""
+	seller_tax_id = vat_or_blank(doc.get("company_tax_id"), company.get("tax_id"), header.tax_id)
 	return frappe._dict(
 		seller=frappe._dict(
 			name=seller_name,

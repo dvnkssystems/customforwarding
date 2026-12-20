@@ -112,6 +112,7 @@ jinja = {
 		"forwarding.quote_print.quote_money",
 		"forwarding.quote_print.print_qty",
 		"forwarding.quote_print.quote_vat_label",
+		"forwarding.quote_print.quote_header",
 		"forwarding.transport_print.get_transport_order_context",
 		"forwarding.print_letterhead.letterhead_company",
 	],
@@ -309,6 +310,8 @@ doc_events = {
 		],
 		"before_submit": ["forwarding.customer_credit.refuse_blocked", "forwarding.quote.before_submit"],
 		"before_cancel": "forwarding.quote.before_cancel",
+		# Validity can be extended after submit, never moved into the past (H15).
+		"before_update_after_submit": "forwarding.quote.before_update_after_submit",
 		"after_insert": "forwarding.job_request.on_created",
 		"on_update": "forwarding.job_events.on_quote_change",
 		"on_submit": "forwarding.job_events.on_quote_change",

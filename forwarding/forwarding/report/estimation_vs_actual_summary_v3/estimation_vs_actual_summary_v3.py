@@ -5,9 +5,14 @@ ledger for it, and the variance.
 
 It was a Query Report saved on the site with no filters defined, so any
 filter left blank raised KeyError (e.g. 'basis') and the report never ran.
-The same query now runs here, with every filter given a value. A Direct
-Payment's expense lines count in Actual Expense whatever their account type
-(S20), as in Estimation vs Actual.
+The same query now runs here, with every filter given a value.
+
+The estimate is the job's cost sheet (`Cost Table`: Est. Selling and Est.
+Cost), as on the Estimation vs Actual report and Job 360 (forwarding.estimation).
+It used to read `tabOperations`.total_rate / total_cost, columns left over from
+an older schema that nothing writes any more, so every job showed 0 estimated
+(Royal Eagle H12). A Direct Payment's expense lines count in Actual Expense
+whatever their account type (S20), as in Estimation vs Actual.
 """
 
 import frappe
@@ -24,11 +29,17 @@ WITH job AS (
 		o.operations_status AS status,
 		SUM(CASE WHEN a.root_type = 'Income'  THEN g.credit - g.debit ELSE 0 END) AS act_income,
 		SUM(CASE WHEN a.root_type = 'Expense' THEN g.debit - g.credit ELSE 0 END) AS act_expense,
-		COALESCE(CAST(NULLIF(TRIM(o.total_rate), '') AS DECIMAL(18,4)), 0) AS est_income,
-		COALESCE(CAST(NULLIF(TRIM(o.total_cost), '') AS DECIMAL(18,4)), 0) AS est_expense,
+		COALESCE(MAX(est.income), 0) AS est_income,
+		COALESCE(MAX(est.expense), 0) AS est_expense,
 		MAX(g.posting_date) AS last_posting,
 		COUNT(g.name) AS gl_rows
 	FROM `tabOperations` o
+	LEFT JOIN (
+		SELECT ct.parent, SUM(ct.rate) AS income, SUM(ct.cost) AS expense
+		FROM `tabCost Table` ct
+		WHERE ct.parenttype = 'Operations'
+		GROUP BY ct.parent
+	) est ON est.parent = o.name
 	LEFT JOIN `tabGL Entry` g
 		ON  g.project = o.name
 		AND g.is_cancelled = 0
@@ -59,7 +70,7 @@ WITH job AS (
 				(%(basis)s = 'Job Date'     AND o.date BETWEEN %(from_date)s AND %(to_date)s)
 			 OR (%(basis)s = 'Posting Date' AND g.name IS NOT NULL)
 		)
-	GROUP BY o.name, o.date, o.customer, o.branch, o.operations_status, o.total_rate, o.total_cost
+	GROUP BY o.name, o.date, o.customer, o.branch, o.operations_status
 )
 SELECT
 	operations,
