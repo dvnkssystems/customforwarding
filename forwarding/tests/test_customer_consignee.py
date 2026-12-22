@@ -24,6 +24,11 @@ class TestCustomerConsignee(IntegrationTestCase):
 		field = frappe.get_meta("Customer").get_field("is_consignee")
 		self.assertEqual((field.fieldtype, field.label), ("Check", "Is Consignee"))
 
+	def test_consignee_not_created_by_hand(self):
+		# "User Cannot Create": no New / "Create a new Consignee" in the UI;
+		# the Is Consignee flag (server side) still creates them.
+		self.assertEqual(frappe.get_meta("Consignee").in_create, 1)
+
 	def test_marked_customer_gets_a_consignee(self):
 		frappe.db.delete("Consignee", {"name": NAME})
 		customer_consignee.sync_consignee(customer())
