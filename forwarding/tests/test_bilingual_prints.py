@@ -288,3 +288,53 @@ class TestSaudiAddressAndPorts(IntegrationTestCase):
 		self.assertEqual(pod_print._proper_case("NEW YORK"), "New York")
 		self.assertEqual(pod_print._proper_case("Jeddah Islamic Port"), "Jeddah Islamic Port")
 		self.assertEqual(pod_print._proper_case("Ad Dammam"), "Ad Dammam")
+
+
+class TestInvoiceForwarderDetails(IntegrationTestCase):
+	"""Shipper, consignee, cargo, pieces / weight / volume, terms, Incoterms,
+	customer ID, payment reference and issued / printed by (ONE Freight, 22 Dec)."""
+
+	def test_pieces_weight_volume(self):
+		pwv = invoice_print.pieces_weight_volume
+		self.assertEqual(pwv(frappe._dict(packages="1 PLT", gross_weight=660, cbm=2.564)), "1 PLT / 660 KG / 2.564 CBM")
+		self.assertEqual(pwv(frappe._dict(no_of_pieces=3, gross_weight=21500, weight_uom="Kg")), "3 PCS / 21,500 KG")
+		self.assertEqual(pwv(frappe._dict(total_package_qty=4, total_package_weight=800, total_package_volume=1.92)), "4 PCS / 800 KG / 1.92 CBM")
+		self.assertEqual(pwv(frappe._dict()), "")
+
+	def test_payment_terms(self):
+		si = make_invoice()
+		si.due_date = si.posting_date
+		self.assertEqual(invoice_print.payment_terms(si).ar, "الدفع عند الاستلام")
+		si.due_date = frappe.utils.add_days(si.posting_date, 30)
+		self.assertEqual(invoice_print.payment_terms(si).en, "30 days")
+		si.payment_terms_template = "Net 45"
+		self.assertEqual(invoice_print.payment_terms(si).en, "Net 45")
+
+	def test_shipment_carries_parties_and_cargo(self):
+		job = frappe._dict(name="J-1", shipper="ACME LLC", consignee="Buyer Co", po_no="PO-77", cargo_description="Paint protection film", packages="1 PLT", gross_weight=660)
+		with patch("frappe.get_all", return_value=[]):
+			s = invoice_print.invoice_shipment(job)
+		self.assertEqual((s.shipper, s.consignee, s.ship_ref, s.cargo, s.pcs_wt_vol), ("ACME LLC", "Buyer Co", "PO-77", "Paint protection film", "1 PLT / 660 KG"))
+
+	def test_renders_forwarder_details(self):
+		si = make_invoice()
+		si.docstatus = 1
+		si.customer = "CUST-0042"
+		si.due_date = si.posting_date
+		shipment = frappe._dict(
+			is_air=False, carrier="", pol="", pod="",
+			shipper="ACME LLC", consignee="Buyer Co", ship_ref="PO-77",
+			cargo="Paint protection film", pcs_wt_vol="1 PLT / 660 KG / 2.564 CBM",
+			containers=frappe._dict(listed=[], more=0, total=0, summary=""),
+		)
+		with patch.object(invoice_print, "invoice_shipment", return_value=shipment), patch.object(
+			invoice_print, "company_bank", return_value=frappe._dict(bank="Test Bank", iban="SA00 0000")
+		):
+			html = frappe.get_print("Sales Invoice", si.name, "Bilingual Tax Invoice", doc=si, no_letterhead=1)
+		for text in (
+			"ACME LLC", "Buyer Co", "PO-77", "Paint protection film", "1 PLT / 660 KG / 2.564 CBM",
+			"Customer ID", "CUST-0042", "Due on receipt", "الدفع عند الاستلام",
+			"Payment Ref.", "CUST-0042 SINV-TEST-BILINGUAL", "Printed by",
+		):
+			self.assertIn(text, html)
+		self.assertNotIn("Vessel / Voyage", html)  # no carrier or ports: that row is left out

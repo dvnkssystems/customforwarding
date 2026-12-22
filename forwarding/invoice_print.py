@@ -17,7 +17,7 @@ import re
 
 import frappe
 from frappe import _
-from frappe.utils import cint, cstr, flt, money_in_words
+from frappe.utils import cint, cstr, date_diff, flt, money_in_words
 
 LINE_BREAK = re.compile(r"<br\s*/?>|\n", re.IGNORECASE)
 TAG = re.compile(r"<[^>]+>")
@@ -297,6 +297,7 @@ def get_tax_invoice_context(doc):
 			[
 				"awb_number", "mbl_number", "house_number", "mode_of_shipment",
 				"vessel_name", "voyage_number", "flight_number", "port_of_loading", "port_of_destination",
+				*SHIPMENT_FIELDS,
 			],
 		)
 		if job:
@@ -358,6 +359,12 @@ def get_tax_invoice_context(doc):
 		total_vat=doc.total_taxes_and_charges,
 		grand_total=grand_total,
 		home=company_currency_totals(doc),
+		customer_id=doc.customer or "",
+		payment_terms=payment_terms(doc),
+		incoterms=job.get("inco_terms") or "",
+		pay_ref=" ".join(p for p in (doc.customer, doc.name) if p),
+		issued_by=user_name(doc.owner),
+		printed_by=user_name(frappe.session.user),
 		words_en=doc.get("in_words") or money_in_words(grand_total, doc.currency),
 		words_ar=amount_in_words_ar(grand_total, doc.currency),
 		qr=zatca_qr(doc, seller_name, seller_tax_id),
@@ -443,6 +450,63 @@ def invoice_containers(job_name):
 	)
 
 
+# Job fields for the shipment details a forwarder's invoice carries
+# (shipper, consignee, cargo, pieces / weight / volume, PO; ONE Freight, 22 Dec).
+SHIPMENT_FIELDS = (
+	"shipper", "consignee", "inco_terms", "po_no", "cargo_description", "commodity",
+	"no_of_pieces", "packages", "total_package_qty", "gross_weight", "total_package_weight",
+	"weight_uom", "cbm", "volume", "total_package_volume",
+)
+
+
+def _qty(value):
+	"""660.0 -> "660", 2.5640 -> "2.564", 21500 -> "21,500"."""
+	value = flt(value, 3)
+	whole = "{:,}".format(int(value))
+	fraction = ("%.3f" % (value - int(value)))[1:].rstrip("0").rstrip(".")
+	return whole + fraction
+
+
+def pieces_weight_volume(job):
+	"""Pieces / weight / volume as one line: "3 PLT / 660 KG / 2.564 CBM".
+
+	The job's own figures first, the Packages tab totals otherwise; any that
+	is empty is left out, and "" when all are."""
+	packages = cstr(job.get("packages")).strip()
+	pieces = cint(job.get("no_of_pieces")) or flt(job.get("total_package_qty"))
+	if packages and not packages.replace(".", "", 1).isdigit():
+		pcs = packages  # "3 PLT" as typed
+	elif pieces or packages:
+		pcs = f"{_qty(pieces or packages)} PCS"
+	else:
+		pcs = ""
+	weight = flt(job.get("gross_weight")) or flt(job.get("total_package_weight"))
+	unit = cstr(job.get("weight_uom")).strip().upper() or "KG"
+	volume = flt(job.get("cbm")) or flt(job.get("volume")) or flt(job.get("total_package_volume"))
+	parts = [pcs, f"{_qty(weight)} {unit}" if weight else "", f"{_qty(volume)} CBM" if volume else ""]
+	return " / ".join(p for p in parts if p)
+
+
+def payment_terms(doc):
+	"""The payment terms as printed: the Payment Terms Template, else the days
+	from invoice date to due date ("Due on receipt" when they are the same)."""
+	if doc.get("payment_terms_template"):
+		return frappe._dict(en=doc.payment_terms_template, ar="")
+	if not doc.get("due_date") or not doc.get("posting_date"):
+		return frappe._dict()
+	days = date_diff(doc.due_date, doc.posting_date)
+	if days <= 0:
+		return frappe._dict(en="Due on receipt", ar="الدفع عند الاستلام")
+	return frappe._dict(en=f"{days} days", ar=f"{days} يوم")
+
+
+def user_name(user):
+	"""A user's full name for "Issued by" / "Printed by"; "" for Guest."""
+	if not user or user == "Guest":
+		return ""
+	return frappe.db.get_value("User", user, "full_name") or user
+
+
 def invoice_shipment(job):
 	"""Vessel / voyage (or flight), ports and containers for the invoice
 	(ONE Freight, 5 and 9 Nov). Empty values are left out by the print."""
@@ -458,6 +522,11 @@ def invoice_shipment(job):
 	)
 	return frappe._dict(
 		is_air=is_air,
+		shipper=job.get("shipper") or "",
+		consignee=job.get("consignee") or "",
+		ship_ref=job.get("po_no") or "",
+		cargo=cstr(job.get("cargo_description") or job.get("commodity")).strip(),
+		pcs_wt_vol=pieces_weight_volume(job),
 		carrier=carrier or "",
 		pol=port_label(job.get("port_of_loading")),
 		pod=port_label(job.get("port_of_destination")),
