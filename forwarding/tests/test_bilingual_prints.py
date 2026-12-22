@@ -338,3 +338,36 @@ class TestInvoiceForwarderDetails(IntegrationTestCase):
 		):
 			self.assertIn(text, html)
 		self.assertNotIn("Vessel / Voyage", html)  # no carrier or ports: that row is left out
+
+
+class TestForwarderTaxInvoice(IntegrationTestCase):
+	"""The "Forwarder Tax Invoice" layout (a forwarder's own invoice, ONE Freight 22 Dec)."""
+
+	def test_renders_forwarder_layout(self):
+		si = make_invoice()
+		si.docstatus = 1
+		si.customer = "CUST-0042"
+		si.due_date = si.posting_date
+		si.terms = "Please contact us within 7 days"
+		shipment = frappe._dict(
+			is_air=False, carrier="ES100", pol="Jebel Ali (AEJEA)", pod="Jeddah Islamic Port (SAJED)",
+			shipper="ACME LLC", consignee="Buyer Co", ship_ref="PO-77",
+			cargo="Paint protection film", pcs_wt_vol="1 PLT / 660 KG / 2.564 CBM",
+			containers=frappe._dict(listed=["MSCU4821356 – 40' GP"], more=0, total=1, summary=""),
+		)
+		with patch.object(invoice_print, "invoice_shipment", return_value=shipment), patch.object(
+			invoice_print, "company_bank", return_value=frappe._dict(bank="Test Bank", iban="SA00 0000", swift="TESTSARI")
+		):
+			html = frappe.get_print("Sales Invoice", si.name, "Forwarder Tax Invoice", doc=si, no_letterhead=1)
+		for text in (
+			"TAX INVOICE", "فاتورة ضريبية", "SINV-TEST-BILINGUAL", "CUSTOMER ID", "CUST-0042", "JOB NUMBER",
+			"Due on receipt", "SHIPMENT DETAILS", "ACME LLC", "أسم الشاحن", "Jebel Ali (AEJEA)",
+			"1 PLT / 660 KG / 2.564 CBM", "MSCU4821356", "CHARGES IN SAR", "SubTotal", "TOTAL SAR",
+			"Transfer Funds To:", "TESTSARI", "CUST-0042 SINV-TEST-BILINGUAL", "Please contact us within 7 days",
+		):
+			self.assertIn(text, html)
+
+	def test_page_numbered_like_the_other_tax_invoices(self):
+		from forwarding.print_pdf import PAGE_NUMBERED
+
+		self.assertIn("Forwarder Tax Invoice", PAGE_NUMBERED)

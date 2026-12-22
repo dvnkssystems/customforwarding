@@ -108,7 +108,7 @@ def company_header(company_name):
 	company = _values(
 		"Company",
 		company_name,
-		["company_name", "company_logo", "tax_id", "tax_number", "cr_number", "company_arabic_name", "address_arabic"],
+		["company_name", "company_logo", "tax_id", "tax_number", "cr_number", "company_arabic_name", "address_arabic", "phone_no"],
 	)
 	address = ""
 	if company_name:
@@ -121,6 +121,7 @@ def company_header(company_name):
 		logo=_existing_file(company.get("company_logo")),
 		tax_id=company.get("tax_id") or company.get("tax_number") or "",
 		cr=company.get("cr_number") or "",
+		phone=company.get("phone_no") or "",
 		address=address_lines(address),
 		address_ar=address_lines(company.get("address_arabic")),
 	)
@@ -337,6 +338,7 @@ def get_tax_invoice_context(doc):
 			address_ar=address_lines(company.get("address_arabic")),
 			logo=header.logo,
 			cr=header.cr,
+			phone=header.phone,
 			stamp=company_stamp(doc.company),
 		),
 		bank=company_bank(doc.company),
