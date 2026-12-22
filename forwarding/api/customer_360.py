@@ -210,6 +210,10 @@ def _customer_header(doc, company, credit_limit, contacts, addresses):
 		"cr_no": doc.get("cr_no") or None,
 		"disabled": doc.disabled,
 		"status": status,
+		# 1 / 0 where the site has the "Is Consignee" field; None where it has not.
+		"is_consignee": (1 if doc.get("is_consignee") else 0)
+		if frappe.get_meta("Customer").has_field("is_consignee")
+		else None,
 		"salesman": salesman,
 		# For pre-filling a new job (CU4): Operations.salesman links to Sales
 		# Person, so only a salesman that is one; Operations.branch from the
