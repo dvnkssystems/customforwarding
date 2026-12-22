@@ -18,7 +18,7 @@ from frappe.utils.print_format import download_pdf as frappe_download_pdf
 from frappe.www.printview import validate_print_permission
 
 GENERATORS = ("wkhtmltopdf", "chrome")
-PAGE_NUMBERED = ("Bilingual Tax Invoice", "Freight Tax Invoice")
+PAGE_NUMBERED = ("Bilingual Tax Invoice", "Freight Tax Invoice", "Forwarder Tax Invoice")
 
 
 def page_header(name):
