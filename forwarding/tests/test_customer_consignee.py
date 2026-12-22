@@ -56,3 +56,10 @@ class TestCustomerConsignee(IntegrationTestCase):
 			customer_consignee.customer_details(customer(tax_id="3001", custom_vat_registration_number="3002"))["vat_number"],
 			"3002",
 		)
+
+	def test_customer_360_says_whether_a_consignee(self):
+		from forwarding import party_360
+
+		for flag in (1, 0):
+			details = party_360.party_details(customer(is_consignee=flag), None)
+			self.assertEqual(details["is_consignee"], flag)

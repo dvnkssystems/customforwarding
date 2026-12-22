@@ -80,6 +80,9 @@ def party_details(doc, company, credit_limit=None, salesperson=None, roles=None)
 	}
 	if roles is not None:
 		details["roles"] = roles
+	if is_customer and frappe.get_meta("Customer").has_field("is_consignee"):
+		# Also a consignee (ONE Freight, 22 Dec); left out where the site has no such field.
+		details["is_consignee"] = 1 if doc.get("is_consignee") else 0
 	return details
 
 
