@@ -297,7 +297,10 @@ doc_events = {
 			"forwarding.party_validation.validate_customer_branch",
 			"forwarding.duplicates.warn",
 		],
-		"on_update": "forwarding.job_events.on_customer_change",
+		"on_update": [
+			"forwarding.job_events.on_customer_change",
+			"forwarding.customer_consignee.sync_consignee",
+		],
 		"on_trash": "forwarding.job_events.on_customer_change",
 	},
 	"Quote": {
