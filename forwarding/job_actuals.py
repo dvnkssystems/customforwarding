@@ -348,6 +348,47 @@ def direct_payment_cost(jobs):
 	return {job: amount for job, amount in out.items() if amount}
 
 
+def internal_payment_cost(jobs):
+	"""{job: what its paid Internal Payment Requests paid}, in the company
+	currency. Only a request charged to an expense account is job cost (one
+	charged to an advance or a liability is not); it counts while its Journal
+	Entry stands."""
+	jobs = [j for j in jobs or [] if j]
+	if not jobs or not frappe.db.table_exists("Internal Payment Request"):
+		return {}
+	if not frappe.get_meta("Internal Payment Request").has_field("operations"):
+		return {}
+	ipr = frappe.qb.DocType("Internal Payment Request")
+	acc = frappe.qb.DocType("Account")
+	rows = (
+		frappe.qb.from_(ipr)
+		.join(acc)
+		.on(acc.name == ipr.expense_account)
+		.select(ipr.operations.as_("job"), ipr.base_amount)
+		.where(
+			(ipr.docstatus == 1)
+			& (ipr.status == "Paid")
+			& ipr.journal_entry.isnotnull()
+			& (acc.root_type == "Expense")
+			& ipr.operations.isin(jobs)
+		)
+		.run(as_dict=True)
+	)
+	out = {}
+	for row in rows:
+		out[row.job] = flt(out.get(row.job, 0) + flt(row.base_amount), 2)
+	return {job: amount for job, amount in out.items() if amount}
+
+
+def paid_out_cost(jobs):
+	"""{job: cost paid straight out, with no Purchase Invoice}: Direct
+	Payments and paid Internal Payment Requests."""
+	out = dict(direct_payment_cost(jobs))
+	for job, amount in internal_payment_cost(jobs).items():
+		out[job] = flt(out.get(job, 0) + amount, 2)
+	return out
+
+
 def report_totals(rows):
 	return {field: flt(sum(flt(row.get(field)) for row in rows), 2) for field in REPORT_AMOUNTS}
 
