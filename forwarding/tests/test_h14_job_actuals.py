@@ -383,3 +383,27 @@ class TestJobActuals(IntegrationTestCase):
 			doc.cancel()
 		form.save(ignore_permissions=True)
 		self.assertEqual(self.figures(), [(0, 1000), (0, 100)])
+
+	def test_open_follows_a_changed_estimate(self):
+		# 23 Dec retest: SAR 700 changed to USD 50 left Pending at 700.
+		self.assertEqual(self.figures(), [(0, 1000), (0, 100)])
+		frappe.db.set_value("Operations", self.job.name, "docstatus", 0)
+		frappe.db.set_value("Cost Table", {"parent": self.job.name}, "docstatus", 0)
+		form = self.open_form()
+		form.cost_table[0].cost = 188.5
+		form.cost_table[1].rate = 120
+		form.save(ignore_permissions=True)
+		self.assertEqual(self.figures(), [(0, 188.5), (0, 100)])
+		self.assertEqual(
+			self.figures("received_amount", "pending_amount_to_receive"), [(0, 1500), (0, 120)]
+		)
+
+	def test_part_paid_row_stays_net_of_what_is_paid(self):
+		pi = self.real_bill()
+		self.pay(pi)
+		frappe.db.set_value("Operations", self.job.name, "docstatus", 0)
+		frappe.db.set_value("Cost Table", {"parent": self.job.name}, "docstatus", 0)
+		form = self.open_form()
+		form.cost_table[0].cost = 1300
+		form.save(ignore_permissions=True)
+		self.assertEqual(self.figures()[0], (1000, 300))

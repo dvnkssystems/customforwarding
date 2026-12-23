@@ -107,6 +107,8 @@ doctype_js = {
 jinja = {
 	"methods": [
 		"forwarding.invoice_print.get_tax_invoice_context",
+		"forwarding.invoice_print.invoice_buyer_vat",
+		"forwarding.invoice_print.invoice_contact_phone",
 		"forwarding.pod_print.get_pod_context",
 		"forwarding.pod_print.port_label",
 		"forwarding.quote_print.quote_money",

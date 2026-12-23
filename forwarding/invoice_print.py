@@ -278,6 +278,25 @@ def vat_or_blank(*values):
 	return ""
 
 
+def invoice_buyer_vat(doc):
+	"""The buyer's VAT for the site's own invoice formats ("With Letterhead"
+	and its copies): the invoice's tax_id, else the customer's, else its VAT
+	Registration Number; blank, never "None" (Royal Eagle H4, 23 Dec)."""
+	customer = _values("Customer", doc.get("customer"), ["tax_id", "custom_vat_registration_number"])
+	return vat_or_blank(doc.get("tax_id"), customer.get("tax_id"), customer.get("custom_vat_registration_number"))
+
+
+def invoice_contact_phone(doc):
+	"""The contact's mobile, else phone, else the invoice's contact mobile; blank, never "None"."""
+	person = doc.get("contact_person")
+	if person:
+		values = frappe.db.get_value("Contact", person, ["mobile_no", "phone"], as_dict=True) or {}
+		for value in (values.get("mobile_no"), values.get("phone")):
+			if cstr(value).strip():
+				return cstr(value).strip()
+	return cstr(doc.get("contact_mobile")).strip()
+
+
 def get_tax_invoice_context(doc):
 	"""Everything the Freight Tax Invoice print format shows."""
 	company = _values("Company", doc.company, ["company_name", "tax_id", "company_arabic_name", "address_arabic"])
