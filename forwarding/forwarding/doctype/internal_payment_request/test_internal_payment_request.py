@@ -1,10 +1,2 @@
-# -*- coding: utf-8 -*-
-# Copyright (c) 2021, FirstERP and Contributors
-# See license.txt
-from __future__ import unicode_literals
-
-# import frappe
-import unittest
-
-class TestInternalPaymentRequest(unittest.TestCase):
-	pass
+# Copyright (c) 2026, DVNKS Systems and contributors
+# The tests are in forwarding/tests/test_internal_payment_request.py.
