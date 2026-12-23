@@ -231,7 +231,12 @@ doc_events = {
 	},
 	"Journal Entry": {
 		"on_submit": ["forwarding.job_events.on_payment_change", "forwarding.job_actuals.on_payment_change"],
-		"on_cancel": ["forwarding.job_events.on_payment_change", "forwarding.job_actuals.on_payment_change"],
+		"on_cancel": [
+			"forwarding.job_events.on_payment_change",
+			"forwarding.job_actuals.on_payment_change",
+			# A paid Internal Payment Request goes back to Approved.
+			"forwarding.forwarding.doctype.internal_payment_request.internal_payment_request.on_journal_entry_cancel",
+		],
 		"on_update_after_submit": "forwarding.job_actuals.on_payment_reconciled",
 	},
 	"Expense Claim": {
