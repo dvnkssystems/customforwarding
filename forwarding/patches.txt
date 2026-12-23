@@ -118,3 +118,4 @@ forwarding.patches.v1_0.job_currency_backfill
 forwarding.patches.v1_0.s20_branch_cash_accounts
 forwarding.patches.v1_0.line_currency_backfill
 forwarding.patches.v1_0.blank_safe_invoice_prints
+forwarding.patches.v1_0.zatca_print_buyer_vat_fallback

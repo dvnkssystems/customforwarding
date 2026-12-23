@@ -28,6 +28,7 @@ class InternalPaymentRequest(Document):
 					self.set(field, dims[field])
 
 	def validate(self):
+		self.set_requester()
 		if flt(self.amount) <= 0:
 			frappe.throw(_("Amount must be more than 0."), title=_("No amount"))
 		company_currency = frappe.get_cached_value("Company", self.company, "default_currency")
@@ -53,6 +54,15 @@ class InternalPaymentRequest(Document):
 				)
 		if self.docstatus == 0:
 			self.status = "Draft"
+
+	def set_requester(self):
+		"""Requested By is a user (ONE Freight has no Employees); the Employee
+		is optional. The name shown is the employee's, else the user's."""
+		self.requested_by_user = self.requested_by_user or frappe.session.user
+		if self.requested_by and not self.requested_by_user:
+			self.requested_by_user = frappe.db.get_value("Employee", self.requested_by, "user_id")
+		name = frappe.db.get_value("Employee", self.requested_by, "employee_name") if self.requested_by else None
+		self.requested_by_name = name or frappe.utils.get_fullname(self.requested_by_user)
 
 	def on_submit(self):
 		self.db_set("status", "Pending")
@@ -127,7 +137,7 @@ class InternalPaymentRequest(Document):
 		je.posting_date = today()
 		je.cheque_no = self.reference_no if self.pay_by == "Bank" else None
 		je.cheque_date = self.reference_date if self.pay_by == "Bank" else None
-		je.user_remark = _("{0}: {1} to {2}. {3}").format(self.name, self.requested_by_name or self.requested_by, self.paid_to, self.purpose or "")
+		je.user_remark = _("{0}: {1} to {2}. {3}").format(self.name, self.requested_by_name or self.requested_by_user, self.paid_to, self.purpose or "")
 		if je.meta.has_field("branch") and self.branch:
 			je.branch = self.branch
 		project = job_project(self.operations) if self.operations else None
