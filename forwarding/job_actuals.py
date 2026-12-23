@@ -77,7 +77,10 @@ def keep_current(doc, method=None):
 	A draft's rows and estimate may have changed, so with submitted invoices
 	its figures are worked out again. Otherwise they are read as stored."""
 	rows = doc.get("cost_table") or []
-	if not rows or doc.is_new():
+	if not rows:
+		return
+	if doc.is_new():
+		_open_from_estimate(rows)
 		return
 	fields = [f for settled, still_open, _estimate in FIELDS.values() for f in (settled, still_open)]
 	stored = {
@@ -93,7 +96,16 @@ def keep_current(doc, method=None):
 		for row in rows:
 			was = stored.get(row.name)
 			if was and flt(row.get(settled_field)) != flt(was[settled_field]):
-				row.update({settled_field: was[settled_field], open_field: was[open_field]})
+				row.update({settled_field: was[settled_field]})
+	# What is still open follows the estimate as it is now: a line changed from
+	# SAR 700 to USD 50 is open SAR 188.50, not 700 (S20 retest, 23 Dec).
+	_open_from_estimate(rows)
+
+
+def _open_from_estimate(rows):
+	for settled_field, open_field, estimate_field in FIELDS.values():
+		for row in rows:
+			row.set(open_field, flt(flt(row.get(estimate_field)) - flt(row.get(settled_field)), 2))
 
 
 def _update_invoices(settled):
