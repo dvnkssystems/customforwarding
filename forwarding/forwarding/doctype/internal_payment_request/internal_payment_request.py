@@ -61,6 +61,7 @@ class InternalPaymentRequest(Document):
 		if self.journal_entry and frappe.db.get_value("Journal Entry", self.journal_entry, "docstatus") == 1:
 			frappe.get_doc("Journal Entry", self.journal_entry).cancel()
 		self.db_set("status", "Cancelled")
+		clear_job_page(self.operations)
 
 	# ── approval ────────────────────────────────────────────────────────────
 
@@ -150,6 +151,7 @@ class InternalPaymentRequest(Document):
 		je.submit()
 		self.db_set({"status": "Paid", "journal_entry": je.name, "paid_on": je.posting_date})
 		self.add_comment("Info", _("Paid with {0}").format(je.name))
+		clear_job_page(self.operations)
 		return je.name
 
 	def account_amount(self, account):
@@ -166,6 +168,16 @@ class InternalPaymentRequest(Document):
 			),
 			title=_("Account currency"),
 		)
+
+
+def clear_job_page(job):
+	"""What a request paid is in its job's actual cost: drop the job's cached
+	Job 360 page."""
+	if not job:
+		return
+	from forwarding.job_events import clear_job_cache
+
+	clear_job_cache(*{p for p in (job, job_project(job)) if p})
 
 
 def job_project(job):
@@ -229,9 +241,12 @@ def pay_request(name):
 def on_journal_entry_cancel(doc, method=None):
 	"""Cancelling the payment puts its request back to Approved, so it can
 	be paid again."""
-	for name in frappe.get_all(
-		"Internal Payment Request", filters={"journal_entry": doc.name, "docstatus": 1}, pluck="name"
+	for row in frappe.get_all(
+		"Internal Payment Request",
+		filters={"journal_entry": doc.name, "docstatus": 1},
+		fields=["name", "operations"],
 	):
 		frappe.db.set_value(
-			"Internal Payment Request", name, {"status": "Approved", "journal_entry": None, "paid_on": None}
+			"Internal Payment Request", row.name, {"status": "Approved", "journal_entry": None, "paid_on": None}
 		)
+		clear_job_page(row.operations)

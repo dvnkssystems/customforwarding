@@ -167,3 +167,64 @@ class TestInternalPaymentRequest(IntegrationTestCase):
 		currency = frappe.get_cached_value("Account", account, "account_currency") if account else None
 		expected = account if currency in (None, "", frappe.get_cached_value("Company", company, "default_currency")) else None
 		self.assertEqual(default_expense(company), expected)
+
+
+class TestInternalPaymentJobCost(IntegrationTestCase):
+	"""A paid request for a job is that job's actual cost, like a Direct Payment."""
+
+	def setUp(self):
+		from forwarding.tests.test_job_360 import make as make_job
+
+		self.job = make_job(company=_company())
+
+	def paid(self, **kw):
+		doc = make(operations=self.job.name, **kw)
+		doc.submit()
+		approve_request(doc.name)
+		return doc, pay_request(doc.name)
+
+	def test_paid_request_counts_in_job_cost(self):
+		from forwarding import job_actuals
+		from forwarding.api.job_360 import _actuals
+		from forwarding.estimation import get_actuals, get_costed
+
+		doc, je = self.paid()
+		self.assertEqual(job_actuals.internal_payment_cost([self.job.name]), {self.job.name: 150})
+		self.assertEqual(job_actuals.paid_out_cost([self.job.name]).get(self.job.name), 150)
+		self.assertEqual(_actuals({"sales": [], "purchase": []}, self.job.name)["actual_cost"], 150)
+		self.assertIn(self.job.name, get_costed([self.job.name]))
+		# The ledger-based report (Estimation vs Actual) sees the same expense.
+		project = frappe.db.get_value("Operations", self.job.name, "project") or self.job.name
+		self.assertEqual(frappe.db.get_value("Journal Entry Account", {"parent": je, "debit": [">", 0]}, "project"), project)
+		self.assertEqual(flt_or_0(get_actuals([project], frappe._dict()).get(project, {}).get("expense")), 150)
+
+	def test_cancelled_payment_no_longer_counts(self):
+		from forwarding import job_actuals
+
+		doc, je = self.paid()
+		frappe.get_doc("Journal Entry", je).cancel()
+		self.assertEqual(job_actuals.internal_payment_cost([self.job.name]), {})
+
+	def test_request_charged_to_a_non_expense_account_is_not_job_cost(self):
+		from forwarding import job_actuals
+
+		company = _company()
+		advance = frappe.db.get_value(
+			"Account",
+			{
+				"company": company,
+				"root_type": "Asset",
+				"is_group": 0,
+				"account_type": ["not in", ["Cash", "Bank", "Receivable", "Stock"]],
+				"account_currency": frappe.get_cached_value("Company", company, "default_currency"),
+			},
+			"name",
+		)
+		if not advance:
+			self.skipTest("no plain asset account on this site")
+		self.paid(expense_account=advance)
+		self.assertEqual(job_actuals.internal_payment_cost([self.job.name]), {})
+
+
+def flt_or_0(value):
+	return float(value or 0)

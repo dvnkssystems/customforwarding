@@ -34,6 +34,9 @@ DIRECT_PAYMENT_EXPENSE = """(
 	AND gle.voucher_no IN (
 		SELECT dp.reference_id FROM `tabDirect Payment` dp
 		WHERE dp.docstatus = 1 AND dp.reference_doctype = 'Journal Entry'
+		UNION
+		SELECT ipr.journal_entry FROM `tabInternal Payment Request` ipr
+		WHERE ipr.docstatus = 1 AND ipr.journal_entry IS NOT NULL
 	)
 )"""
 
@@ -165,8 +168,9 @@ def job_status(job):
 
 def get_costed(names):
 	"""The jobs with a submitted Purchase Invoice linked (Purchase
-	Invoice.operations), or a submitted Direct Payment charged to them."""
-	from forwarding.job_actuals import direct_payment_cost
+	Invoice.operations), or a submitted Direct Payment or paid Internal
+	Payment Request charged to them."""
+	from forwarding.job_actuals import paid_out_cost
 
 	costed = set(
 		frappe.get_all(
@@ -176,7 +180,7 @@ def get_costed(names):
 			distinct=True,
 		)
 	)
-	return costed | set(direct_payment_cost(names))
+	return costed | set(paid_out_cost(names))
 
 
 def get_jobs(filters):
