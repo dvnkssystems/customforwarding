@@ -134,6 +134,13 @@ class TestInternalPaymentRequest(IntegrationTestCase):
 		with self.assertRaises(frappe.ValidationError):
 			approve_request(doc.name)  # only a pending request
 
+	def test_requested_by_is_the_user_when_there_is_no_employee(self):
+		doc = make(requested_by=None)
+		self.assertEqual(doc.requested_by_user, "Administrator")
+		self.assertEqual(doc.requested_by_name, frappe.utils.get_fullname("Administrator"))
+		with_employee = make()
+		self.assertEqual(with_employee.requested_by_name, "IPR Tester")
+
 	def test_only_the_approver_approves(self):
 		doc = make(approver="Guest")
 		doc.submit()
@@ -228,3 +235,39 @@ class TestInternalPaymentJobCost(IntegrationTestCase):
 
 def flt_or_0(value):
 	return float(value or 0)
+
+
+class TestZatcaPrintBuyerVat(IntegrationTestCase):
+	def test_phase2_print_falls_back_to_the_customer_vat(self):
+		from forwarding.patches.v1_0.zatca_print_buyer_vat_fallback import with_fallback
+
+		for old in (
+			'{{ details.siaf.buyer_vat_registration_number or "" }}',
+			"{{ details.siaf.buyer_vat_registration_number }}",
+		):
+			html = with_fallback(f"<td>{old}</td>")
+			self.assertEqual(html, "<td>{{ details.siaf.buyer_vat_registration_number or invoice_buyer_vat(doc) }}</td>")
+			self.assertEqual(with_fallback(html), html)  # idempotent
+
+	def test_customer_vat_copied_from_a_saudi_tax_id_only(self):
+		from forwarding.patches.v1_0 import zatca_print_buyer_vat_fallback as patch
+
+		if not frappe.get_meta("Customer").has_field("custom_vat_registration_number"):
+			self.skipTest("no VAT Registration Number field on this site")
+		names = {}
+		for key, tax_id, vat in (
+			("copy", "312160565700003", None),
+			("keep", "312160565700003", "300000000000003"),
+			("short", "3121605657", None),
+		):
+			c = frappe.new_doc("Customer")
+			c.customer_name = f"_T-IPRVAT-{key}-{frappe.generate_hash(length=5)}"
+			c.tax_id = tax_id
+			c.custom_vat_registration_number = vat
+			c.flags.ignore_mandatory = c.flags.ignore_validate = True
+			c.insert(ignore_permissions=True)
+			names[key] = c.name
+		todo = dict(patch.customers_to_fill())
+		self.assertEqual(todo.get(names["copy"]), "312160565700003")
+		self.assertNotIn(names["keep"], todo)
+		self.assertNotIn(names["short"], todo)

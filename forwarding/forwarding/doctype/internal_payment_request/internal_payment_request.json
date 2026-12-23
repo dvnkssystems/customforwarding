@@ -14,6 +14,7 @@
   "cost_center",
   "operations",
   "section_requester",
+  "requested_by_user",
   "requested_by",
   "requested_by_name",
   "purpose",
@@ -115,17 +116,26 @@
    "label": "Request"
   },
   {
-   "fieldname": "requested_by",
+   "fieldname": "requested_by_user",
    "fieldtype": "Link",
    "label": "Requested By",
+   "options": "User",
+   "reqd": 1,
+   "default": "__user",
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "requested_by",
+   "fieldtype": "Link",
+   "label": "Employee",
    "options": "Employee",
-   "reqd": 1
+   "reqd": 0,
+   "description": "Optional"
   },
   {
    "fieldname": "requested_by_name",
    "fieldtype": "Data",
    "label": "Requested By Name",
-   "fetch_from": "requested_by.employee_name",
    "read_only": 1,
    "in_list_view": 1
   },
@@ -305,7 +315,7 @@
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-12-23 17:30:00.000000",
+ "modified": "2026-12-23 19:00:00.000000",
  "modified_by": "Administrator",
  "module": "Forwarding",
  "name": "Internal Payment Request",

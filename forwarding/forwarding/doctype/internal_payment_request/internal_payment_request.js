@@ -15,6 +15,10 @@ function ipr_action(frm, method, args, done) {
 	});
 }
 
+function ipr_text(value) {
+	return String(value || "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+}
+
 function ipr_fill_defaults(frm) {
 	if (frm.doc.docstatus !== 0 || !frm.doc.company) return;
 	frappe.call({
@@ -68,9 +72,17 @@ frappe.ui.form.on("Internal Payment Request", {
 		}
 		if (s === "Approved") {
 			frm.add_custom_button(__("Make Payment"), () =>
-				ipr_action(frm, "pay_request", {}, (je) => {
-					if (je) frappe.show_alert({ message: __("Paid with {0}", [je]), indicator: "green" });
-				})
+				frappe.confirm(
+					__("Pay {0} to {1} from {2}?", [
+						ipr_text(`${frm.doc.currency || ""} ${Number(frm.doc.amount || 0).toFixed(2)}`),
+						ipr_text(frm.doc.paid_to),
+						ipr_text(frm.doc.pay_from_account || __("the cash or bank account")),
+					]),
+					() =>
+						ipr_action(frm, "pay_request", {}, (je) => {
+							if (je) frappe.show_alert({ message: __("Paid with {0}", [je]), indicator: "green" });
+						})
+				)
 			).addClass?.("btn-primary");
 		}
 	},
