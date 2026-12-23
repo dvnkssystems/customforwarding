@@ -139,7 +139,7 @@ class TestBulkActions(IntegrationTestCase):
 	def test_permissions_for_a_submittable_doctype(self):
 		out = bulk.permissions("Freight Waybill")
 		self.assertTrue(out["is_submittable"])
-		self.assertTrue(all(out["perms"][p] for p in ("read", "write", "delete", "submit", "cancel")))
+		self.assertTrue(all(out["perms"][p] for p in ("read", "write", "delete", "submit", "cancel", "amend")))
 		fields = {f["fieldname"]: f for f in out["fields"]}
 		self.assertIn("shipper", fields)
 		self.assertEqual(fields["waybill_type"]["options"], "Import\nExport\nLocal Freight")
@@ -149,7 +149,7 @@ class TestBulkActions(IntegrationTestCase):
 	def test_not_submittable_has_no_submit_or_cancel(self):
 		out = bulk.permissions("ToDo")
 		self.assertFalse(out["is_submittable"])
-		self.assertFalse(out["perms"]["submit"] or out["perms"]["cancel"])
+		self.assertFalse(out["perms"]["submit"] or out["perms"]["cancel"] or out["perms"]["amend"])
 
 	def test_a_user_who_cannot_read_is_refused(self):
 		frappe.set_user(plain_user())
