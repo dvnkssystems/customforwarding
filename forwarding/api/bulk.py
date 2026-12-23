@@ -23,7 +23,7 @@ ACTIONS = ("submit", "cancel", "delete", "set")
 # The same ceiling as a page of rows many times over, and short enough to run
 # inside one request.
 MAX_ROWS = 100
-PERMS = ("read", "write", "create", "delete", "submit", "cancel", "export", "print")
+PERMS = ("read", "write", "create", "delete", "submit", "cancel", "amend", "export", "print")
 # Fields a value can be typed into from the list; tables, attachments and
 # text editors need the form.
 SETTABLE = {"Data", "Select", "Link", "Check", "Date", "Datetime", "Int", "Float", "Currency", "Percent", "Small Text"}
@@ -37,7 +37,7 @@ def permissions(doctype):
 	meta = frappe.get_meta(doctype)
 	perms = {ptype: bool(frappe.has_permission(doctype, ptype)) for ptype in PERMS}
 	if not meta.is_submittable:
-		perms["submit"] = perms["cancel"] = False
+		perms["submit"] = perms["cancel"] = perms["amend"] = False
 	return {
 		"perms": perms,
 		"is_submittable": bool(meta.is_submittable),
