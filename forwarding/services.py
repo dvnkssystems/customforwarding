@@ -25,7 +25,7 @@ nowhere on the job: there is no longer a list of types every scope allows
 
 import frappe
 from frappe import _
-from frappe.utils import cint, cstr
+from frappe.utils import cint, cstr, getdate, nowdate
 
 # Freight Activity Code.service_type -> the job's tick-box for it.
 SERVICE_TYPE_FIELD = {
@@ -279,7 +279,10 @@ def apply_services(job):
 	if not job.get("services") and job.get("activity_code"):
 		# A job given only an Activity Code (an older client, quote to job).
 		job.append("services", {"activity_code": job.activity_code})
-	if job.is_new() and not job.get("services") and not job.flags.skip_default_services:
+	before = job.get_doc_before_save()
+	if services_follow_scope(job) and not job.flags.skip_default_services:
+		follow_scope(job, before)
+	elif job.is_new() and not job.get("services") and not job.flags.skip_default_services:
 		# A new job with none chosen starts with what its type, mode and
 		# scope call for (R3-23); the user can remove or add after.
 		for code in default_codes(job.job_type, job.mode_of_shipment, job_scopes(job)):
@@ -289,10 +292,10 @@ def apply_services(job):
 	job.activity_code = codes[0] if codes else None
 	job.service_list = ", ".join(codes) or None
 
-	before = job.get_doc_before_save()
 	sync_scopes(job, before)
 	if job.is_new() and not job_scopes(job) and not job.flags.ignore_mandatory:
 		frappe.throw(_("Choose a Scope of Work for the job."), title=_("Scope of Work missing"))
+	validate_scopes_offered(job, before)
 
 	# Before Services, a job's only code was its Activity Code (job_codes).
 	previous_codes = job_codes(before) if before else None
@@ -306,6 +309,95 @@ def apply_services(job):
 		validate_linked_records(job, had_scopes=bool(job_scopes(before)))
 	if codes_changed and codes:
 		tick_service_boxes(job, codes)
+
+
+def services_follow_scope(job):
+	"""Whether the site has taken Services off the job (Royal Eagle #13: the
+	Services field hidden): its services then come from its Scopes of Work."""
+	field = job.meta.get_field("services")
+	return bool(field and cint(field.hidden))
+
+
+def follow_scope(job, before=None):
+	"""The job's Services set from its scopes, mode and job type (default_codes)
+	on a new job, and again whenever one of those changes. A code whose type
+	the scopes still allow but default_codes would not pick (added before the
+	field was hidden) stays."""
+	if before and not any(
+		before.get(f) != job.get(f) for f in ("mode_of_shipment", "job_type")
+	) and job_scopes(before) == job_scopes(job):
+		return
+	codes = default_codes(job.job_type, job.mode_of_shipment, job_scopes(job))
+	allowed = allowed_service_types(job_scopes(job))
+	kept = [
+		c
+		for c in job_codes(job)
+		if c not in codes and before and not code_problem(c, job.mode_of_shipment, job.job_type, allowed)
+		and code_service_type(c) not in {code_service_type(d) for d in codes}
+	]
+	job.set("services", [{"activity_code": c} for c in codes + kept])
+
+
+def scope_offered(name, on_date):
+	"""Whether a Scope Of Work is offered to a job dated on_date (its Offered
+	From / Offered Until; either empty is open-ended)."""
+	row = frappe.get_cached_value("Scope Of Work", name, ["available_from", "available_until"], as_dict=True)
+	if not row:
+		return False
+	on_date = getdate(on_date or nowdate())
+	if row.available_from and getdate(row.available_from) > on_date:
+		return False
+	if row.available_until and getdate(row.available_until) < on_date:
+		return False
+	return True
+
+
+def validate_scopes_offered(job, before=None):
+	"""A scope added to a job must be offered on the job's date (Royal Eagle
+	#13: from 1 Jan 2027 the new list only). A scope the job already held
+	stays, and a job made from a quotation keeps the quotation's."""
+	if not frappe.get_meta("Scope Of Work").has_field("available_from"):
+		return
+	if job.get("from_quotation") and job.is_new():
+		return
+	held = set(job_scopes(before)) if before else set()
+	problems = [
+		_("{0} is not offered to jobs dated {1}.").format(frappe.bold(n), frappe.format(job.get("date") or nowdate(), "Date"))
+		for n in job_scopes(job)
+		if n not in held and not scope_offered(n, job.get("date"))
+	]
+	if problems:
+		frappe.throw("<br>".join(problems), title=_("Scope of Work not offered"))
+
+
+@frappe.whitelist()
+@frappe.validate_and_sanitize_search_inputs
+def scope_query(doctype, txt, searchfield, start, page_len, filters):
+	"""Scopes of Work offered to a job dated filters.date (today when empty),
+	less filters.exclude (a list or its JSON)."""
+	if isinstance(filters, str):
+		filters = frappe.parse_json(filters)
+	filters = filters or {}
+	on_date = getdate(filters.get("date") or nowdate())
+	sow = frappe.qb.DocType("Scope Of Work")
+	query = (
+		frappe.qb.from_(sow)
+		.select(sow.name, sow.abbreviation)
+		.where(sow.name.like(f"%{txt}%") | sow.abbreviation.like(f"%{txt}%"))
+		.orderby(sow.name)
+		.limit(cint(page_len) or 20)
+		.offset(cint(start))
+	)
+	if frappe.get_meta("Scope Of Work").has_field("available_from"):
+		query = query.where(sow.available_from.isnull() | (sow.available_from <= on_date))
+		query = query.where(sow.available_until.isnull() | (sow.available_until >= on_date))
+	exclude = filters.get("exclude")
+	if isinstance(exclude, str):
+		exclude = frappe.parse_json(exclude) if exclude.lstrip().startswith("[") else [exclude]
+	exclude = [cstr(c) for c in exclude or [] if c]
+	if exclude:
+		query = query.where(sow.name.notin(exclude))
+	return query.run()
 
 
 def sync_scopes(job, before=None):

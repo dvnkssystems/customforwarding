@@ -790,8 +790,12 @@ const MODE_FOR_JOB_TYPE = { "LAND TRANSPORT": "Land" };
 const SCOPES_NOT_FOR_MODE = { Land: ["Port to Port"] };
 
 function scope_query(doc) {
-	const excluded = SCOPES_NOT_FOR_MODE[port_mode(doc)] || [];
-	return excluded.length ? { filters: { name: ["not in", excluded] } } : {};
+	// Only the scopes offered on the job's date (Scope Of Work's Offered
+	// From / Until, Royal Eagle #13), less those the mode rules out.
+	return {
+		query: "forwarding.services.scope_query",
+		filters: { date: doc.date || "", exclude: SCOPES_NOT_FOR_MODE[port_mode(doc)] || [] },
+	};
 }
 
 function estimate_item_query(doc) {
