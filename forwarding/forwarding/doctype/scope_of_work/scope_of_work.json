@@ -11,6 +11,10 @@
   "freight_forwarding",
   "custom_clearance",
   "transport",
+  "availability_section",
+  "available_from",
+  "column_break_avail",
+  "available_until",
   "services_section",
   "allowed_service_types"
  ],
@@ -48,6 +52,27 @@
    "label": "Freight Forwarding"
   },
   {
+   "fieldname": "availability_section",
+   "fieldtype": "Section Break",
+   "label": "Offered To Jobs"
+  },
+  {
+   "fieldname": "available_from",
+   "fieldtype": "Date",
+   "label": "Offered From",
+   "description": "Jobs dated before this do not offer this scope. Empty: no start."
+  },
+  {
+   "fieldname": "column_break_avail",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "available_until",
+   "fieldtype": "Date",
+   "label": "Offered Until",
+   "description": "Jobs dated after this do not offer this scope; jobs that already hold it keep it. Empty: no end."
+  },
+  {
    "fieldname": "services_section",
    "fieldtype": "Section Break",
    "label": "Services"
@@ -62,7 +87,7 @@
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-10-24 12:00:00.000000",
+ "modified": "2026-12-24 18:00:00.000000",
  "modified_by": "Administrator",
  "module": "Forwarding",
  "name": "Scope Of Work",
