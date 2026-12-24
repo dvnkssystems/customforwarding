@@ -59,7 +59,7 @@
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2021-11-03 00:30:56.852047",
+ "modified": "2026-12-24 19:00:00.000000",
  "modified_by": "Administrator",
  "module": "Forwarding",
  "name": "Port",
@@ -79,7 +79,7 @@
   }
  ],
  "quick_entry": 1,
- "search_fields": "port_code,country",
+ "search_fields": "port_code,country,mode_of_shipment",
  "sort_field": "modified",
  "sort_order": "DESC",
  "track_changes": 1

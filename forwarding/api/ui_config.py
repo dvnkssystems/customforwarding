@@ -483,6 +483,7 @@ def default_wizard(name):
 			}
 			for step in spec["steps"]
 		],
+		"rules": wizard_rules(None),
 	}
 
 
@@ -555,7 +556,49 @@ def _wizard_from_layout(name, spec, sections, description):
 	except (TypeError, ValueError):
 		save_from = spec["save_from_step"]
 	save_from = max(0, min(len(steps) - 1, save_from))
-	return {"wizard": name, "source": "custom_ui", "save_from_step": save_from, "steps": steps}
+	return {
+		"wizard": name,
+		"source": "custom_ui",
+		"save_from_step": save_from,
+		"steps": steps,
+		"rules": wizard_rules(settings.get("rules")),
+	}
+
+
+# Per-site job form rules, in the Wizard Layout description's "rules" (Royal
+# Eagle, Askar's changes, Dec 2026). Every one is off when absent:
+#
+#	choice_buttons		[fieldname]: drawn as a row of buttons in the
+#				wizard, like Mode of Shipment, when the list is short
+#	cargo_step_modes	["Air", "Sea LCL"]: the Cargo step shows only for a
+#				job whose "<mode> <shipment type>" starts with one
+#	hidden_columns		{table: [fieldname]}: grid columns the wizard leaves out
+#	compact_edit		true: editing a job shows only its fields — the
+#				timeline, summary, documents table and billing stay
+#				on the job view — and the shipment's details are one card
+#	document_checklist	true: tick boxes over the Documents table
+#	air_labels		true: Air jobs say Airport of Departure / Destination, AWB
+
+
+def wizard_rules(raw):
+	src = raw if isinstance(raw, dict) else {}
+
+	def names(value):
+		return [v.strip() for v in value if isinstance(v, str) and v.strip()] if isinstance(value, list) else []
+
+	hidden = {}
+	if isinstance(src.get("hidden_columns"), dict):
+		for table, cols in src["hidden_columns"].items():
+			if isinstance(table, str) and names(cols):
+				hidden[table.strip()] = names(cols)
+	return {
+		"choice_buttons": names(src.get("choice_buttons")),
+		"cargo_step_modes": names(src.get("cargo_step_modes")),
+		"hidden_columns": hidden,
+		"compact_edit": bool(src.get("compact_edit") is True),
+		"document_checklist": bool(src.get("document_checklist") is True),
+		"air_labels": bool(src.get("air_labels") is True),
+	}
 
 
 def _layout_fields(rows, spec, meta):
