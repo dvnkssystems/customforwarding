@@ -111,9 +111,52 @@ def job_date(doc):
 	return getdate(doc.get("date") or doc.get("posting_date") or nowdate())
 
 
-def job_counter_key(year):
-	"""The series row counting one year's jobs, e.g. "Operations 2027"."""
-	return f"Operations {cint(year)}"
+def job_counter_key(year, prefix=None):
+	"""The series row counting one year's jobs, e.g. "Operations 2027", or,
+	on a site counting each prefix apart, "Operations 2027 R-IM-S-27-"."""
+	return f"Operations {cint(year)} {prefix}" if prefix else f"Operations {cint(year)}"
+
+
+def numbers_per_prefix():
+	"""Whether this site counts each job prefix on its own (R-IM-S-26-00136
+	follows R-IM-S-26-00135 whatever other branches and modes did).
+
+	Royal Eagle numbered jobs this way and its people read the numbers so
+	(Dec 2026); a site turns it on with `"job_number_scope": "prefix"` in its
+	site_config.json. Otherwise one counter per year serves every prefix."""
+	return (frappe.conf.get("job_number_scope") or "").strip().lower() == "prefix"
+
+
+def job_prefix(doc, pattern=None):
+	"""The job's name up to its number: "R-IM-S-26-" for R-IM-S-26-00136."""
+	pattern = pattern or job_name_format(doc.doctype)
+	head = re.split(r"\{#+\}", pattern, maxsplit=1)[0]
+	return build_job_name(doc, 0, head)
+
+
+def _prefix_matcher(prefix):
+	# An amended job carries "-1", "-2"... after its number.
+	return re.compile("^" + re.escape(prefix) + r"(\d+)(?:-\d+)?$", re.IGNORECASE)
+
+
+def highest_prefix_number(prefix, doctype="Operations"):
+	"""The highest number a job named `prefix` + number carries (0 if none)."""
+	matcher = _prefix_matcher(prefix)
+	highest = 0
+	for name in frappe.get_all(doctype, filters={"name": ["like", prefix + "%"]}, pluck="name"):
+		match = matcher.match(cstr(name))
+		if match:
+			highest = max(highest, cint(match.group(1)))
+	return highest
+
+
+def _counter(doc, pattern):
+	"""(series key, number to start it at when it is new) for the job."""
+	year = job_date(doc).year
+	if numbers_per_prefix():
+		prefix = job_prefix(doc, pattern)
+		return job_counter_key(year, prefix), lambda: highest_prefix_number(prefix, doc.doctype)
+	return job_counter_key(year), lambda: highest_job_number(year, doc.doctype, pattern)
 
 
 def _digits(pattern):
@@ -163,10 +206,10 @@ def highest_job_number(year, doctype="Operations", pattern=None):
 	return highest
 
 
-def ensure_job_counter(year, start=None):
-	"""Create the year's counter if it is not there yet, at `start` or else
-	at the highest number already used for that year."""
-	key = job_counter_key(year)
+def ensure_job_counter(year, start=None, key=None):
+	"""Create the year's counter (or the one named `key`) if it is not there
+	yet, at `start` or else at the highest number already used for that year."""
+	key = key or job_counter_key(year)
 	if frappe.db.sql("select 1 from `tabSeries` where name = %s", key):
 		return key
 	if start is None:
@@ -179,19 +222,21 @@ def ensure_job_counter(year, start=None):
 def peek_job_name(doc, pattern=None):
 	"""The name the job will most likely get, without drawing a number."""
 	pattern = pattern or job_name_format(doc.doctype)
-	year = job_date(doc).year
-	current = frappe.db.sql("select current from `tabSeries` where name = %s", job_counter_key(year))
-	current = cint(current[0][0]) if current else highest_job_number(year, doc.doctype, pattern)
+	key, highest = _counter(doc, pattern)
+	current = frappe.db.sql("select current from `tabSeries` where name = %s", key)
+	current = cint(current[0][0]) if current else highest()
 	return build_job_name(doc, current + 1, pattern)
 
 
 def take_job_name(doc, pattern=None):
-	"""Draw the next number from the job's year counter (locking it until
-	this request commits or rolls back) and return the name it makes."""
+	"""Draw the next number from the job's counter (locking it until this
+	request commits or rolls back) and return the name it makes."""
 	from frappe.model.naming import getseries
 
 	pattern = pattern or job_name_format(doc.doctype)
-	key = ensure_job_counter(job_date(doc).year)
+	key, highest = _counter(doc, pattern)
+	if not frappe.db.sql("select 1 from `tabSeries` where name = %s", key):
+		ensure_job_counter(job_date(doc).year, highest(), key)
 	number = getseries(key, _digits(pattern))
 	return build_job_name(doc, number, pattern)
 
@@ -200,10 +245,12 @@ def reset_job_counters():
 	"""Each year's job counter back down to the highest number a job of that
 	year still carries (golive's clean start), never up."""
 	for key, current in frappe.db.sql("select name, current from `tabSeries` where name like 'Operations %%'"):
-		year = key.split(" ", 1)[1]
-		if not year.isdigit():
+		parts = key.split(" ", 2)
+		if len(parts) < 2 or not parts[1].isdigit():
 			continue
-		highest = highest_job_number(int(year))
+		year = parts[1]
+		# "Operations 2026 R-IM-S-26-": a prefix's own counter.
+		highest = highest_prefix_number(parts[2]) if len(parts) == 3 else highest_job_number(int(year))
 		if cint(current) > highest:
 			frappe.db.sql("update `tabSeries` set current = %s where name = %s", (highest, key))
 			print(f"Job numbering {year}: next job is {highest + 1:05d}")
