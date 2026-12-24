@@ -153,6 +153,7 @@ fixtures = [
 
 doc_events = {
 	"Sales Invoice": {
+		"before_insert": "forwarding.purchase_invoice.branch_for_naming",
 		"before_validate": [
 			"forwarding.invoice_guard.require_items",
 			"forwarding.purchase_invoice.fill_from_job",

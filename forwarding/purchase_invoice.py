@@ -138,9 +138,13 @@ def due_from_credit_period(doc, method=None):
 
 def branch_for_naming(doc, method=None):
 	"""before_insert: the bill's Branch from its job, and that branch's
-	abbreviation in b_abb, before the name is made — the series is
-	PI-.{b_abb}.-.YY.-.##### (A-19: "PI--00001" had no branch). The job's
-	Project and Cost Center follow in fill_from_job."""
+	abbreviation in b_abb, before the name is made — a series such as
+	PI-.{b_abb}.-.##### (A-19: "PI--00001" had no branch). The job's
+	Project and Cost Center follow in fill_from_job.
+
+	Sales Invoices use it too: Royal Eagle numbers them per branch with
+	{b_abb}SI-.#### (RSI-0574, JSI-1136, FSI-…, DSI-…), and an invoice made
+	from a job gets the site's default series, so b_abb must be set here."""
 	if doc.get("operations") and not doc.get("branch"):
 		doc.branch = frappe.db.get_value("Operations", doc.operations, "branch")
 	if not doc.get("operations") and not doc.get("branch") and doc.meta.has_field("branch"):
